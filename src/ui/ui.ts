@@ -493,6 +493,9 @@ export class Ui {
     <div class="touch-stick"><i></i></div>
     <button class="touch-btn touch-dash" data-touch="dash"><span data-i18n="touch.dash"></span></button>
     <button class="touch-btn touch-jump" data-touch="jump"><span data-i18n="touch.jump"></span></button>
+    <button class="touch-btn touch-grab" data-touch="grab"><span data-i18n="touch.grab"></span></button>
+    <button class="touch-btn touch-throw" data-touch="throw"><span data-i18n="touch.throw"></span></button>
+    <button class="touch-btn touch-turn" data-touch="turnMode"><span data-i18n="touch.turn"></span></button>
   </div>
 </section>
 

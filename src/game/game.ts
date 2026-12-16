@@ -13,6 +13,7 @@ import { Effects } from './fx'
 import { Player, type PlayerEvent } from './player'
 import { collect, createRun, damage, tick, type RunState } from './rules'
 import { World } from './world'
+import { VrInteractions } from './vr-interactions'
 
 export type Mode = 'attract' | 'playing' | 'paused' | 'ended'
 export type Hint = 'move' | 'look' | 'jump' | 'dash' | 'cores'
@@ -42,6 +43,8 @@ export class Game {
   private readonly cam: FollowCamera
   private readonly cores: Collectibles
   private readonly drones: Drones
+  private readonly vr: VrInteractions
+  turnMode: 'smooth' | 'snap' = 'smooth'
   private readonly fx = new Effects()
   private simTime = 0
   private time = 0
@@ -62,6 +65,7 @@ export class Game {
     this.cam = new FollowCamera(this.physics, this.player.collider)
     this.cores = new Collectibles(this.world.coreSpots)
     this.drones = new Drones(this.physics, this.world.droneRoutes)
+    this.vr = new VrInteractions(this.physics, this.world.scene)
     this.world.scene.add(this.player.root, this.player.shadowMesh, this.cores.group, this.drones.group, this.fx.mesh)
     this.run = createRun(this.cores.total)
     this.cam.reset(this.world.spawn, 0.6)
@@ -78,7 +82,8 @@ export class Game {
     this.fx.clear()
     this.player.teleport(this.world.spawn)
     this.player.facing = 0
-    this.cam.pitch = 0.42
+    this.cam.firstPerson = true
+    this.cam.pitch = 0.12
     this.cam.reset(this.world.spawn, 0)
     this.run = { ...createRun(this.cores.total), unranked: tuning.unranked }
     this.mode = 'playing'
@@ -125,6 +130,8 @@ export class Game {
     // Presses are always consumed so a jump pressed in a menu never fires on resume.
     const jumpPressed = this.input.consume('jump')
     const dashPressed = this.input.consume('dash')
+    const throwPressed = this.input.consume('throw')
+    const turnToggle = this.input.consume('turnMode')
     const playing = this.mode === 'playing'
     const rage = playing && this.run.timeLeft <= CONFIG.drones.rageAt
 
@@ -146,6 +153,15 @@ export class Game {
       )
     }
     this.drones.step(dt, rage)
+    if (playing) {
+      if (turnToggle) this.turnMode = this.turnMode === 'smooth' ? 'snap' : 'smooth'
+      this.cam.turnMode = this.turnMode
+      const interaction = this.vr.step(dt, this.cam.camera, this.input.held('grab'), throwPressed)
+      if (interaction.turnMode) {
+        this.turnMode = interaction.turnMode
+        this.cam.turnMode = interaction.turnMode
+      }
+    }
     this.physics.step(dt)
     if (!playing) return
     this.run.unranked ||= tuning.unranked
@@ -201,12 +217,16 @@ export class Game {
     this.physics.sync(alpha)
     const target = this.player.root.position
     if (this.mode === 'attract') {
+      this.cam.firstPerson = false
+      this.player.root.visible = true
       // Slow establishing orbit around the archipelago; the title menu sits on the left third.
       const t = this.time * 0.045 + 0.9
       const cam = this.cam.camera
       cam.position.set(Math.sin(t) * 34, 15 + Math.sin(this.time * 0.2) * 1.5, -8 + Math.cos(t) * 34)
       cam.lookAt(Math.sin(t + 1.9) * 6, 3, -8 + Math.cos(t + 1.9) * 6)
     } else {
+      this.cam.firstPerson = true
+      this.player.root.visible = false
       const look = this.mode === 'playing' ? this.input.takeLook() : { x: 0, y: 0 }
       if (this.mode === 'playing' && this.tutorial === 'look') {
         // Measure total movement, so slow input and high refresh rates can complete the hint.

@@ -73,6 +73,13 @@ describe('controller input', () => {
     }
     expect(input.held('sprint')).toBe(true)
   })
+  it('maps LT to grab, RT to throw, and View to turn-mode toggle', () => {
+    for (const b of [6, 7, 8]) button(pads[0]!, b, true)
+    input.update()
+    expect(input.held('grab')).toBe(true)
+    expect(input.consume('throw')).toBe(true)
+    expect(input.consume('turnMode')).toBe(true)
+  })
   it('does not suppress a new pad at a reused index', () => {
     button(pads[0]!, 0, true); input.update(); input.consume('jump')
     const replacement = { ...pad(), id: 'replacement' } as Gamepad

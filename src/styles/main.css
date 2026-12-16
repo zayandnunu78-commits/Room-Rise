@@ -395,6 +395,9 @@ body.has-touch .hint.is-active { transform: translate(-50%, 0); }
 .touch-btn.is-down { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
 .touch-jump { right: calc(28px + var(--safe-r)); bottom: calc(34px + var(--safe-b)); width: 96px; height: 96px; background: var(--gold); }
 .touch-dash { right: calc(140px + var(--safe-r)); bottom: calc(40px + var(--safe-b)); width: 72px; height: 72px; background: var(--cyan); }
+.touch-grab { right: calc(236px + var(--safe-r)); bottom: calc(40px + var(--safe-b)); width: 72px; height: 72px; background: var(--cyan); }
+.touch-throw { right: calc(140px + var(--safe-r)); bottom: calc(124px + var(--safe-b)); width: 64px; height: 64px; background: var(--gold); }
+.touch-turn { right: calc(30px + var(--safe-r)); bottom: calc(150px + var(--safe-b)); width: 60px; height: 60px; background: var(--orange); }
 
 .fatal { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-weight: 700; }
 
@@ -421,6 +424,9 @@ body.has-touch .hint.is-active { transform: translate(-50%, 0); }
   .hud-combo b { font-size: 40px; }
   .touch-jump { right: calc(20px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); width: 84px; height: 84px; }
   .touch-dash { right: calc(118px + var(--safe-r)); bottom: calc(30px + var(--safe-b)); width: 66px; height: 66px; }
+  .touch-grab { right: calc(216px + var(--safe-r)); bottom: calc(30px + var(--safe-b)); width: 66px; height: 66px; background: var(--cyan); }
+  .touch-throw { right: calc(118px + var(--safe-r)); bottom: calc(108px + var(--safe-b)); width: 60px; height: 60px; background: var(--gold); }
+  .touch-turn { right: calc(26px + var(--safe-r)); bottom: calc(122px + var(--safe-b)); width: 58px; height: 58px; background: var(--orange); }
 }
 @media (max-width: 600px) {
   .title-block { left: calc(20px + var(--safe-l)); right: calc(20px + var(--safe-r)); gap: 14px; }

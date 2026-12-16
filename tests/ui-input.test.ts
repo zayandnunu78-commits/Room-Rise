@@ -18,3 +18,12 @@ describe('menu confirmation', () => {
     expect(next.click).toHaveBeenCalledOnce()
   })
 })
+
+describe('touch action controls', () => {
+  it('renders one button for each mobile gameplay action', () => {
+    const ui = Object.create(Ui.prototype) as Ui
+    const template = (ui as unknown as { template(): string }).template()
+    const actions = [...template.matchAll(/data-touch="([^"]+)"/g)].map(([, action]) => action)
+    expect(actions).toEqual(['dash', 'jump', 'grab', 'throw', 'turnMode'])
+  })
+})

@@ -1,0 +1,90 @@
+name: Xbox UWP dev package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xbox-uwp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sideload-package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Locate RoomRise project root
+        id: project
+        shell: pwsh
+        run: |
+          $workspace = (Resolve-Path $env:GITHUB_WORKSPACE).Path
+          $candidates = @(
+            [pscustomobject]@{ Path = $workspace; Relative = '.' },
+            [pscustomobject]@{ Path = (Join-Path $workspace 'roomrise'); Relative = 'roomrise' }
+          )
+          $project = $candidates |
+            Where-Object {
+              (Test-Path (Join-Path $_.Path 'package.json')) -and
+              (Test-Path (Join-Path $_.Path 'xbox/build-msix.ps1'))
+            } |
+            Select-Object -First 1
+          if (-not $project) {
+            throw 'Could not find package.json and xbox/build-msix.ps1 at the repository root or under roomrise/. Upload the complete RoomRise repository.'
+          }
+          "path=$($project.Relative)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Using RoomRise project at: $($project.Path)"
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: ${{ steps.project.outputs.path }}/pnpm-lock.yaml
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install dependencies
+        shell: pwsh
+        working-directory: ${{ steps.project.outputs.path }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Run web game tests
+        working-directory: ${{ steps.project.outputs.path }}
+        run: pnpm test
+
+      - name: Build and sign Xbox UWP package
+        shell: pwsh
+        working-directory: ${{ steps.project.outputs.path }}
+        run: ./xbox/build-msix.ps1
+
+      - name: Verify package and certificate outputs
+        shell: pwsh
+        working-directory: ${{ steps.project.outputs.path }}
+        run: |
+          $artifacts = Join-Path $PWD 'xbox/artifacts'
+          $package = Get-ChildItem $artifacts -File | Where-Object { $_.Extension -in '.msix', '.appx' }
+          $certificate = Get-ChildItem $artifacts -File | Where-Object { $_.Extension -eq '.cer' }
+          if (-not $package) { throw 'No signed .msix or .appx package was created.' }
+          if (-not $certificate) { throw 'No development .cer signing certificate was created.' }
+          Get-ChildItem $artifacts -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload signed package, certificate, and dependencies
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoomRise-Xbox-Dev-Sideload
+          path: '**/xbox/artifacts/*'
+          if-no-files-found: error
+          retention-days: 30

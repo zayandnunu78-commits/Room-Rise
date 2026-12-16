@@ -2,3 +2,15 @@ node_modules/
 dist/
 shots/
 /.manus-webdev/preview-identity.json
+# Assets restored from assets.lock.json
+/assets/models/activity-gate.glb
+xbox/RoomRise.Uwp/bin/
+xbox/RoomRise.Uwp/obj/
+xbox/RoomRise.Uwp/AppPackages/
+xbox/RoomRise.Uwp/Assets/Web/
+xbox/artifacts/
+ios/RoomRise.xcodeproj/
+ios/Resources/Web/
+ios/build/
+ios/DerivedData/
+*.xcuserstate

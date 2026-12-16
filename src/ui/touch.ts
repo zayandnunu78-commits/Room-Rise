@@ -1,4 +1,4 @@
-import type { Input } from '../engine/input'
+import type { Action, Input } from '../engine/input'
 
 /**
  * On-screen touch controls: a hidden-until-touch floating stick on the left half, drag-to-look on
@@ -78,13 +78,13 @@ export class TouchControls {
       for (const btn of layer.querySelectorAll<HTMLElement>('[data-touch]')) {
         if (btn.classList.contains('is-down')) {
           btn.classList.remove('is-down')
-          this.input.setTouchButton(btn.dataset.touch as 'jump' | 'dash', false)
+          this.input.setTouchButton(btn.dataset.touch as Action, false)
         }
       }
     })
 
     for (const btn of layer.querySelectorAll<HTMLElement>('[data-touch]')) {
-      const action = btn.dataset.touch as 'jump' | 'dash'
+      const action = btn.dataset.touch as Action
       btn.addEventListener('pointerdown', e => {
         e.preventDefault()
         btn.setPointerCapture(e.pointerId)

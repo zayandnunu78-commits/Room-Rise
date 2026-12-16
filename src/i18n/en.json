@@ -1,6 +1,6 @@
 {
-  "game.title": "SKY CORES",
-  "game.tagline": "Recharge the floating isles before the storm hits",
+  "game.title": "ROOMRISE",
+  "game.tagline": "Ages 8 & under · 4+/7+ style fun · Offline, no chat",
   "boot.loading": "Loading",
   "boot.tap": "Press any key",
   "menu.play": "Play",
@@ -71,6 +71,9 @@
   "leaderboard.time": "Time",
   "touch.jump": "JUMP",
   "touch.dash": "DASH",
+  "touch.grab": "GRAB",
+  "touch.throw": "THROW",
+  "touch.turn": "TURN",
   "touch.pause": "Pause",
   "credits.fonts": "Fonts: ManusCC0, ManusCC0 Sans CJK SC (CC0 1.0)"
 }

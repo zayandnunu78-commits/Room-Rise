@@ -1,8 +1,8 @@
-# game-3d starter (three.js + Rapier)
+# RoomRise
 
-A complete, small 3D game — **Sky Cores**: run, jump and dash across floating islands to collect
-every energy core before the clock runs out, avoiding patrol drones. It exists to be *changed*:
-the engine layer is fixed scaffolding, the game layer is the part you rewrite.
+RoomRise is an offline, local 3D prototype built with Three.js and Rapier. The current island
+activity includes first-person play, spring-follow hands, physics-driven toy props, and physical
+turn-mode buttons. This remains a prototype; the game loop and Xbox host still need device testing.
 
 ```bash
 pnpm install
@@ -56,10 +56,24 @@ pnpm smoke    # after build: headless playthrough (W/D movement + on-screen dire
 
 ## Controls
 
-Keyboard/mouse: WASD move, mouse look (click to capture), Space jump (hold = higher), Shift
-sprint, F or left click dash, Esc pause. Gamepad: left stick, right stick, A jump, X/RB dash,
-LB sprint, Start pause. Touch: tap-and-hold left side for the floating movement stick (hidden at
-rest), drag right side to look, JUMP / DASH buttons.
+Keyboard: WASD move, mouse look, Space jump, Q grab, R throw, T change turning mode, Esc pause.
+Xbox gamepad: left stick move, right stick look/turn, A jump, X/RB dash, LB sprint, LT grab,
+RT throw, View toggles smooth/45-degree snap turning, Start pause. Touch: left floating stick to
+move, drag on the right to look, plus JUMP, DASH, GRAB, THROW, and TURN buttons.
+
+## Xbox UWP sideload build
+
+The `xbox/` folder contains a WinUI 2 UWP WebView2 host targeting Windows.Xbox and
+Windows.Universal, plus a GitHub Actions workflow that builds and signs a development MSIX.
+See [Xbox build and sideload instructions](xbox/README.md). It is not a Store-ready release; test
+the signed artifact and WebView2 input on an Xbox in Developer Mode.
+
+## iOS build
+
+`ios/` contains a SwiftUI/WKWebView wrapper that bundles the offline game and reuses its touch
+controls. On a Mac with Xcode and XcodeGen installed, run `bash ios/prepare-ios.sh`, then follow
+[iOS build and signing instructions](ios/README.md). A signed IPA requires the owner's Apple
+development/distribution signing identity; it cannot be produced in this Linux sandbox.
 
 ## Credits
 

@@ -18,11 +18,14 @@ export function effectiveFov(baseFov: number, aspect: number): number {
  */
 export class FollowCamera {
   readonly camera = new THREE.PerspectiveCamera(C.fov, 1, 0.1, 500)
+  firstPerson = false
+  turnMode: 'smooth' | 'snap' = 'smooth'
   yaw = 0
   pitch = 0.42
   private distance: number = C.distance
   private readonly focus = new THREE.Vector3()
   private shake = 0
+  private snapReady = true
 
   constructor(private readonly physics: Physics, private readonly exclude: RAPIER.Collider) {}
 
@@ -44,10 +47,18 @@ export class FollowCamera {
       this.camera.fov = targetFov
       this.camera.updateProjectionMatrix()
     }
-    this.yaw -= look.x
+    if (this.turnMode === 'smooth') {
+      this.yaw -= look.x
+      this.snapReady = true
+    } else if (Math.abs(look.x) < 0.006) {
+      this.snapReady = true
+    } else if (this.snapReady && Math.abs(look.x) > 0.012) {
+      this.yaw -= Math.sign(look.x) * Math.PI / 4
+      this.snapReady = false
+    }
     this.pitch = THREE.MathUtils.clamp(this.pitch + look.y, C.minPitch, C.maxPitch)
 
-    const aim = target.clone().add(new THREE.Vector3(0, C.height * 0.45, 0))
+    const aim = target.clone().add(new THREE.Vector3(0, this.firstPerson ? 1.42 : C.height * 0.45, 0))
     if (snap) this.focus.copy(aim)
     else {
       // Follow horizontally a bit tighter than vertically so jumps don't bounce the whole view.
@@ -59,6 +70,13 @@ export class FollowCamera {
     }
 
     const dir = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch))
+    if (this.firstPerson) {
+      const forward = dir.clone().negate()
+      this.camera.position.copy(this.focus)
+      this.camera.lookAt(this.focus.clone().add(forward))
+      this.shake = Math.max(0, this.shake - frameSeconds * 2.5)
+      return
+    }
     let wanted: number = C.distance
     const hit = this.physics.world.castRay(new RAPIER.Ray(this.focus, dir), C.distance, true, undefined, undefined, this.exclude)
     if (hit) wanted = Math.max(1.2, hit.timeOfImpact - 0.35)

@@ -1,6 +1,6 @@
 {
-  "game.title": "天空核心",
-  "game.tagline": "在风暴来临前，为浮空群岛重新充能",
+  "game.title": "RoomRise",
+  "game.tagline": "适合8岁及以下 · 4+/7+风格乐趣 · 离线无聊天",
   "boot.loading": "加载中",
   "boot.tap": "按任意键开始",
   "menu.play": "开始游戏",
@@ -71,6 +71,9 @@
   "leaderboard.time": "用时",
   "touch.jump": "跳跃",
   "touch.dash": "冲刺",
+  "touch.grab": "抓取",
+  "touch.throw": "投掷",
+  "touch.turn": "转向",
   "touch.pause": "暂停",
   "credits.fonts": "字体：ManusCC0、ManusCC0 Sans CJK SC（CC0 1.0）"
 }
