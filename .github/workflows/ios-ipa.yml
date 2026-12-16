@@ -8,6 +8,7 @@ on:
       - ".github/workflows/ios-ipa.yml"
       - "src/**"
       - "public/**"
+      - "ios/**"
       - "index.html"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -86,6 +87,14 @@ jobs:
 
           npm install --no-audit --no-fund
           npx cap add ios
+
+          # Replace Capacitor's placeholder app icon with the Room Rise visor.
+          ICON_SOURCE="$GITHUB_WORKSPACE/ios/RoomRiseApp/Assets.xcassets/AppIcon.appiconset"
+          ICON_DEST="$CAP_ROOT/ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          test -f "$ICON_SOURCE/Contents.json"
+          mkdir -p "$ICON_DEST"
+          cp -R "$ICON_SOURCE/." "$ICON_DEST/"
+
           npx cap sync ios
 
           # Restrict both iPhone and iPad orientation declarations to landscape.
