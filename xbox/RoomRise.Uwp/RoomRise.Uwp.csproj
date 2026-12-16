@@ -10,7 +10,6 @@
     <RootNamespace>RoomRise.Uwp</RootNamespace>
     <AssemblyName>RoomRise.Uwp</AssemblyName>
     <DefaultLanguage>en-US</DefaultLanguage>
-    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
     <OutputType>AppContainerExe</OutputType>
   </PropertyGroup>
   <PropertyGroup>
