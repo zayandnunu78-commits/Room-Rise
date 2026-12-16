@@ -1,11 +1,22 @@
-name = "my-websocket-server"
-main = "src/index.js"
-compatibility_date = "2026-01-01"
+name = "room-rise-server"
+main = "worker/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+[observability]
+enabled = true
 
 [[durable_objects.bindings]]
-name = "GAME_ROOM"
-class_name = "GameRoom"
+name = "ROOMS"
+class_name = "RoomLobby"
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["GameRoom"]
+new_sqlite_classes = ["RoomLobby"]
+
+[ai]
+binding = "AI"
+
+# Configure AUTH_TOKEN_SECRET with `wrangler secret put` in each environment.
+# AUTH_ISSUER and AUTH_AUDIENCE are non-secret JWT validation settings.
+# ALLOWED_ORIGINS is a comma-separated variable containing the exact game origins.
