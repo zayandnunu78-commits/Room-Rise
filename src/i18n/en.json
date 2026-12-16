@@ -1,6 +1,6 @@
 {
   "game.title": "ROOM RISE",
-  "game.tagline": "Ages 8 & under · 4+/7+ style fun · Offline, no chat",
+  "game.tagline": "Built for different age groups · Offline prototype",
   "startup.brand": "ROOM RISE",
   "startup.badge": "CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID",
   "startup.copyright": "© 2026 Room Rise",
@@ -11,12 +11,12 @@
   "startup.status.ready": "Ready — offline play is prepared.",
   "startup.progress": "Local startup progress",
   "startup.skip": "Tap or Press A to Skip",
-  "age.eyebrow": "AGE CONTENT • OFFLINE PLAY",
-  "age.title": "A quick note before you play",
-  "age.body": "Room Rise is designed for players 8 and under, with intended 4+ and 7+ content styles.",
+  "age.eyebrow": "AGE TIERS • OFFLINE PROTOTYPE",
+  "age.title": "Room Rise is for more than one age group",
+  "age.body": "Choose from three planned experiences: Junior for under 9, Youth for ages 9–12, and Standard for ages 13+.",
   "age.tier4": "4+ • Intended style",
   "age.tier7": "7+ • Intended style",
-  "age.note": "These are design targets, not official ratings. No account, chat, online lobby, or birth date is collected.",
+  "age.note": "These tiers describe planned experiences, not official age ratings. Accounts, age verification, and online lobbies are not connected yet; this prototype plays offline.",
   "age.continue": "Continue Offline",
   "boot.loading": "Loading",
   "boot.tap": "Press any key",
@@ -92,5 +92,8 @@
   "touch.throw": "THROW",
   "touch.turn": "TURN",
   "touch.pause": "Pause",
-  "credits.fonts": "Fonts: ManusCC0, ManusCC0 Sans CJK SC (CC0 1.0)"
+  "credits.fonts": "Fonts: ManusCC0, ManusCC0 Sans CJK SC (CC0 1.0)",
+  "age.tierJunior": "UNDER 9 • JUNIOR · OFFLINE-SAFE",
+  "age.tierYouth": "AGES 9–12 • YOUTH · QUICK-CHAT & EMOTES",
+  "age.tierStandard": "AGES 13+ • STANDARD LOBBIES"
 }

@@ -28,6 +28,7 @@ describe('i18n', () => {
   it('keeps cross-play branding exact without claiming a live lobby', () => {
     expect(en['startup.badge']).toBe('CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID')
     expect(en['startup.status.world']).toMatch(/local game world/i)
-    expect(en['age.note']).toMatch(/No account, chat, online lobby/)
+    expect(en['age.body']).toMatch(/under 9.*9–12.*13\+/)
+    expect(en['age.note']).toMatch(/not connected yet.*offline/i)
   })
 })

@@ -527,8 +527,9 @@ export class Ui {
     <h1 id="age-title" class="age-title" data-i18n="age.title"></h1>
     <p class="age-copy" data-i18n="age.body"></p>
     <div class="age-tiers">
-      <span class="age-tier" data-i18n="age.tier4"></span>
-      <span class="age-tier" data-i18n="age.tier7"></span>
+      <span class="age-tier" data-i18n="age.tierJunior"></span>
+      <span class="age-tier" data-i18n="age.tierYouth"></span>
+      <span class="age-tier" data-i18n="age.tierStandard"></span>
     </div>
     <p class="age-note" data-i18n="age.note"></p>
     <button data-nav class="btn btn-primary age-continue" data-action="continue-offline"><span data-i18n="age.continue"></span></button>

@@ -1,6 +1,6 @@
 {
   "game.title": "ROOM RISE",
-  "game.tagline": "适合8岁及以下 · 4+/7+风格乐趣 · 离线无聊天",
+  "game.tagline": "面向不同年龄段 · 离线原型",
   "startup.brand": "ROOM RISE",
   "startup.badge": "CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID",
   "startup.copyright": "© 2026 Room Rise",
@@ -11,12 +11,12 @@
   "startup.status.ready": "准备就绪 — 可离线游玩。",
   "startup.progress": "本地启动进度",
   "startup.skip": "点按或按 A 跳过",
-  "age.eyebrow": "年龄内容说明 • 离线游玩",
-  "age.title": "开始前的小提示",
-  "age.body": "Room Rise 面向 8 岁及以下玩家，内容风格目标为 4+ 和 7+。",
+  "age.eyebrow": "年龄分级 • 离线原型",
+  "age.title": "Room Rise 面向多个年龄段",
+  "age.body": "计划提供三种体验：9 岁以下的 Junior、9–12 岁的 Youth，以及 13 岁以上的 Standard。",
   "age.tier4": "4+ • 内容目标",
   "age.tier7": "7+ • 内容目标",
-  "age.note": "这些是设计目标，并非官方评级。本原型不收集出生日期或账号信息，也没有聊天和在线大厅。",
+  "age.note": "这些年龄段描述的是计划中的体验，并非官方评级。账号、年龄验证和在线大厅尚未接入；当前原型为离线游玩。",
   "age.continue": "离线继续",
   "boot.loading": "加载中",
   "boot.tap": "按任意键开始",
@@ -92,5 +92,8 @@
   "touch.throw": "投掷",
   "touch.turn": "转向",
   "touch.pause": "暂停",
-  "credits.fonts": "字体：ManusCC0、ManusCC0 Sans CJK SC（CC0 1.0）"
+  "credits.fonts": "字体：ManusCC0、ManusCC0 Sans CJK SC（CC0 1.0）",
+  "age.tierJunior": "9 岁以下 • JUNIOR · 离线安全模式",
+  "age.tierYouth": "9–12 岁 • YOUTH · 快捷聊天与表情",
+  "age.tierStandard": "13 岁以上 • STANDARD 大厅"
 }
