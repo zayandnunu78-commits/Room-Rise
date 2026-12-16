@@ -1,16 +1,20 @@
-# RoomRise requirements
+# Room Rise requirements
 
-- RoomRise is an original offline/local social-play-inspired prototype, not a Rec Room modification.
-- The first edition is for ages 8 and under, with intended activity styles rated 4+ and 7+.
-- No voice chat, text chat, user accounts, public user-generated content, personal-data collection, server, database, or simulated remote players.
-- The web prototype should work locally/offline and save only browser-local progress.
-- Startup presents the supplied Room Rise emblem and the exact `CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID` brand badge, then an offline age-content notice, then the existing title/lobby. The badge is branding only; the prototype must not imply that online cross-play is live.
-- The age-content notice describes the 8-and-under audience and 4+/7+ internal content targets; it is not official age verification or an official rating. Do not ask for a birth date or other personal information, and do not add login/accounts.
-- The splash lasts about 3.5 seconds, with logo reveal/title/shimmer, truthful progress for actual local engine, physics, world, and input setup, and tap or Xbox A skip available after 1.5 seconds. A gentle synthesized chime must respect the existing mute/SFX bus and browser audio-unlock rules.
-- Startup layout supports landscape mobile safe areas and Xbox/TV overscan margins. Keep effects lightweight (CSS/compositor animations and a small raster emblem/mask; no new runtime dependency or network-loading step).
-- Xbox access targets a browser/WebView host with standard gamepad support; it is not a native Xbox Store release.
-- Active interaction goals: physics-aware first-person movement; smooth spring-follow controller hands; Rapier-grabbable and throwable objects; physical 3D press buttons; smooth and 45-degree snap-turning modes; controller and mobile touch input.
-- The Xbox sideload target requested by the owner is a signed UWP MSIX/APPX host using WinUI 2 WebView2, packaged for Windows.Xbox and Windows.Universal, with a GitHub Actions build. No GDK Partner Center workflow is requested.
-- A signed package produced by a CI self-signed certificate is for development/testing only; it is not a Store signing identity. Validate installation and WebView2 runtime behavior on the owner's Xbox Developer Mode console.
-- The iOS version uses a SwiftUI/WKWebView shell around the same Three.js/Rapier game, with the compiled web assets bundled locally for offline play and existing touch controls.
-- An installable/signed iOS IPA must be archived and exported with Xcode on macOS using the owner's Apple development or distribution signing identity; this Linux environment can prepare source and web assets but cannot sign an IPA.
+## Step 1 — Clean reset and real-progress boot screen
+
+- Render only the boot/loading screen and the completion placeholder. Defer account selection, age gate, main menu, settings, avatar, lobby, and gameplay until the owner directs Step 2.
+- Use the owner's rainbow visor file at `public/images/room-rise-icon.png` as the tiled, diagonally scrolling wallpaper and launcher icon artwork. Use the supplied ROOM RISE wordmark at `public/images/room-rise-logo.png` as the boot centerpiece, with an SVG fallback.
+- Build the progress bar as interface code, not as an image. Display the exact live percentage and current stage; interpolate only the visual fill, not a timer.
+- Progress stages must reflect completed local tasks: DOM hydration/fonts (0–25%), logo and icon preload plus cached tiled pattern (25–55%), Web Audio initialization and optional menu-theme buffer (55–80%), and WebGL context plus real base shader compilation/link (80–100%). If `public/audio/menu-theme.mp3` has not been added, skip the track load and reach the audio milestone honestly. Never claim a shader warmup completed if it failed.
+- When initialization succeeds, transition to “Boot Complete (100%) — Ready for Step 2 (Account & Main Menu)” and provide a Replay Boot control. Replay must rerun the same task sequence from 0%.
+- Present a landscape-first/fullscreen layout with safe-area padding. Request landscape orientation in supported PWA/mobile contexts; restrict native iOS declarations and the Xbox host to landscape. A browser may deny JavaScript orientation-lock requests unless the user installed/launched fullscreen.
+- Do not ship gameplay, create fake progress with a hardcoded timer, or fake account, age verification, online, or audio capabilities.
+
+## Preserved product and infrastructure requirements
+
+- Room Rise is an original cross-platform social-play-inspired project, not a Rec Room modification. Future age tiers remain planned product experiences: Under 9 Junior/offline-safe, 9–12 Youth, and 13+ Standard. They are not official ratings; they are deferred from this boot-only step.
+- Under-9 is offline/solo-safe with no open online chat. Youth rooms must be isolated from Standard and use approved quick-chat and emotes only, with no free-text chat. Standard rooms must be isolated from Youth and may use moderated text, quick-chat, and emotes. Server-side age claims require a trusted issuer; never treat a client-selected value as proof.
+- Do not collect birth date or other personal information in the boot shell. Do not add fake remote players or present planned online services as active.
+- Preserve the `game3d.save` local-storage format and existing local data. This reset must not clear browser storage.
+- Preserve the Node server, Worker/server scaffold, iOS host/build workflow, Xbox UWP/packaging project, and their existing workflows. Do not use GDK/Partner Center.
+- A Rec Room playtrack has not been included. The code may skip an absent `public/audio/menu-theme.mp3`; do not substitute or claim playback.

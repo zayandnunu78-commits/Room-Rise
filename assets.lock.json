@@ -1,19 +1,6 @@
 {
   "version": 2,
-  "groups": {
-    "models": {
-      "name": "Models",
-      "order": 10
-    }
-  },
+  "groups": {},
   "bundles": {},
-  "assets": {
-    "assets/models/activity-gate.glb": {
-      "path": "/manus-storage/public/game/sha256/148b69c8828f58d0287ad7cf153251ef82091410bb0ebe62cde799bd39ba3687.glb",
-      "sha256": "sha256:148b69c8828f58d0287ad7cf153251ef82091410bb0ebe62cde799bd39ba3687",
-      "size": 668544,
-      "assetType": "model",
-      "groupId": "models"
-    }
-  }
+  "assets": {}
 }

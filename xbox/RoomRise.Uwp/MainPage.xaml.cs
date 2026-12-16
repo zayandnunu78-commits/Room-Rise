@@ -1,5 +1,6 @@
 using System;
 using Windows.ApplicationModel;
+using Windows.Graphics.Display;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -11,6 +12,7 @@ namespace RoomRise.Uwp
         public MainPage()
         {
             InitializeComponent();
+            DisplayInformation.AutoRotationPreferences = DisplayOrientations.Landscape;
             Loaded += OnLoaded;
         }
 

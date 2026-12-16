@@ -1,393 +1,117 @@
-// End-to-end smoke test: builds must already exist in dist/ (`npm run build`).
-// Serves dist/, boots the game in headless Chromium, plays a few seconds, walks the menus in
-// English and Chinese, fails on any console error, and writes screenshots to ./shots/.
+// Step 1 production-browser smoke test. Build first with `pnpm build`, then run `pnpm smoke`.
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 const port = 4300 + Math.floor(Math.random() * 500)
 const url = `http://127.0.0.1:${port}/`
-const out = process.env.SHOTS_DIR ?? 'shots'
-mkdirSync(out, { recursive: true })
-
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--config', 'scripts/manus-game-assets/vite.config.mjs', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: false })
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--config', 'scripts/manus-game-assets/vite.config.mjs', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore' })
 let browser
-const guard = setTimeout(() => fail('timed out'), 120_000)
+const guard = setTimeout(() => fail('timed out'), 90_000)
 
 function cleanup() {
   clearTimeout(guard)
   try { server.kill('SIGTERM') } catch {}
 }
-async function fail(msg) {
-  console.error(`smoke: FAIL — ${msg}`)
+async function fail(message) {
+  console.error(`smoke: FAIL — ${message}`)
   await browser?.close().catch(() => {})
   cleanup()
   process.exit(1)
 }
-
 async function waitForServer() {
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      if ((await fetch(url)).ok) return
-    } catch {}
-    await new Promise(r => setTimeout(r, 250))
+  for (let i = 0; i < 80; i += 1) {
+    try { if ((await fetch(url)).ok) return } catch {}
+    await new Promise(resolve => setTimeout(resolve, 250))
   }
   throw new Error('preview server did not start')
 }
-
-async function openGame(context, errors, { skip = false } = {}) {
-  const page = await context.newPage()
-  page.on('console', m => m.type() === 'error' && errors.push(m.text()))
-  page.on('pageerror', e => errors.push(String(e)))
-  page.on('response', r => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url()}`))
-  await page.goto(url, { waitUntil: 'commit' })
-  await page.waitForSelector('[data-screen="splash"].is-active')
-  const splashStart = await page.evaluate(() => performance.now())
-  if (skip) {
-    await page.waitForFunction(start => {
-      const screen = document.querySelector('[data-screen="splash"]')
-      const el = document.querySelector('.splash-skip')
-      return Boolean(screen?.classList.contains('is-active') && performance.now() - start >= 1500 && el && Number.parseFloat(getComputedStyle(el).opacity) > 0.9)
-    }, splashStart, { timeout: 5000 })
-    await page.keyboard.press('Enter')
-  }
-  await page.waitForSelector('[data-screen="age-gate"].is-active', { timeout: 30_000 })
-  const ageCheck = await page.evaluate(() => ({
-    text: document.querySelector('.age-card')?.innerText ?? '',
-    hasPersonalInput: Boolean(document.querySelector('.age-card input')),
-    badge: document.querySelector('.splash-badge')?.textContent?.trim() ?? '',
-  }))
-  if (!ageCheck.text || ageCheck.hasPersonalInput) throw new Error('age notice missing or unexpectedly collects personal information')
-  if (!ageCheck.text.includes('4+') || !ageCheck.text.includes('7+')) throw new Error(`age notice missing 4+/7+ content targets: ${ageCheck.text}`)
-  if (ageCheck.badge !== 'CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID') throw new Error(`unexpected splash badge: ${ageCheck.badge}`)
-  if (!skip) {
-    const elapsed = await page.evaluate(start => performance.now() - start, splashStart)
-    if (elapsed < 2800) throw new Error(`timed splash ended too early (${elapsed.toFixed(0)} ms)`)
-  }
-  await page.click('[data-action="continue-offline"]')
-  await page.waitForSelector('[data-screen="title"].is-active', { timeout: 30_000 })
-  console.log(`smoke: ${skip ? 'skip' : 'timed'} splash -> age notice -> offline title ok`)
-  await page.evaluate(async () => {
-    await document.fonts.ready
-    const expected = document.documentElement.lang === 'zh-CN' ? 'ManusCC0 Sans CJK SC' : 'ManusCC0'
-    for (const selector of ['.logo-text', '.tagline']) {
-      const family = getComputedStyle(document.querySelector(selector)).fontFamily
-      if (!family.startsWith(`"${expected}"`) && !family.startsWith(expected + ',')) {
-        throw new Error(`Unexpected game font: ${family}`)
+async function createPage(context, errors) {
+  await context.addInitScript(() => {
+    const values = []
+    Object.defineProperty(window, '__bootProgress', { value: values })
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type !== 'attributes') continue
+        const target = record.target
+        if (target instanceof HTMLElement && target.getAttribute('role') === 'progressbar') values.push(Number(target.getAttribute('aria-valuenow')))
       }
-    }
-    if (![...document.fonts].some(face => face.family.replaceAll('"', '').replaceAll("'", '') === expected && face.status === 'loaded')) {
-      throw new Error(`Bundled font did not load: ${expected}`)
-    }
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow'] })
   })
-  await page.waitForTimeout(900)
+  const page = await context.newPage()
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  page.on('pageerror', error => errors.push(String(error)))
+  page.on('response', response => {
+    if (response.status() >= 400 && !response.url().endsWith('/audio/menu-theme.mp3')) errors.push(`HTTP ${response.status()} ${response.url()}`)
+  })
+  await page.goto(url, { waitUntil: 'commit' })
   return page
 }
-
-const state = page => page.evaluate(() => {
-  const { game } = window.__game
-  const p = game['player'].root.position
-  return { mode: game.mode, run: game.run, pos: { x: p.x, y: p.y, z: p.z }, fov: game['cam'].camera.fov }
-})
-
-// ---------------------------------------------------------------------------------------------
-// Movement + direction assertions (B142). Reading world coordinates alone is not enough: the
-// follow camera tracks the player, so a game can be "moving" in world space while the picture
-// never changes (or move the wrong way relative to what the player sees). We therefore measure
-// two things relative to the camera:
-//   1. displacement of the player along the camera's ground-plane forward/right axes;
-//   2. the screen-space shift of a fixed world landmark (the spot where the player started),
-//      i.e. what the player actually sees scrolling past.
-// Thresholds calibrated in three headless Chromium runs (macOS, 1280x720, GPU enabled).
-// W 600 ms of simulation time: forward 3.60-3.68 m, sideways 0.00 m, landmark 256-262 px down.
-// D 500 ms: right 3.14-3.45 m, forward drift 0.17-0.18 m, landmark 247-281 px left.
-// Floors leave at least 1.14 m / 97 px below the lowest measured values; retain the original
-// 2 m / 150 px floors rather than weakening them for slow frames. Waiting on the simulation
-// clock accounts for the loop's 250 ms frame cap; a stalled game fails within 10 seconds.
-const MOVE_MIN_FORWARD_M = 2
-const MOVE_MIN_RIGHT_M = 2
-const MOVE_MIN_SCREEN_PX = 150
-// The off-axis component must stay below this fraction of the on-axis one (observed <= 0.06).
-const MOVE_MAX_CROSS_RATIO = 0.5
-const probeMotion = (page, ref) => page.evaluate(ref => {
-  const { game } = window.__game
-  const cam = game.camera
-  cam.updateMatrixWorld(true)
-  const pos = game['player'].root.position
-  const f = cam.getWorldDirection(new cam.position.constructor())
-  const len = Math.hypot(f.x, f.z) || 1
-  const fwd = { x: f.x / len, z: f.z / len }
-  const proj = p => {
-    const v = new cam.position.constructor(p.x, p.y, p.z).project(cam)
-    return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (1 - (v.y * 0.5 + 0.5)) * innerHeight }
-  }
-  const at = { x: pos.x, y: pos.y, z: pos.z }
-  return { at, fwd, right: { x: -fwd.z, z: fwd.x }, ref: proj(ref ?? at), mode: game.mode, lives: game.run.lives, elapsed: game.run.elapsed }
-}, ref)
-const waitForSimulation = (page, elapsed, ms) => page.waitForFunction(({ elapsed, ms }) => {
-  const { game } = window.__game
-  return game.mode !== 'playing' || game.run.elapsed >= elapsed + ms / 1000
-}, { elapsed, ms }, { timeout: 10_000 })
-/** Holds `key` for `ms` of simulation time; stalled clocks have a bounded timeout. */
-async function measureHold(page, key, ms) {
-  const start = await probeMotion(page)
-  await page.keyboard.down(key)
-  try {
-    await waitForSimulation(page, start.elapsed, ms)
-  } finally {
-    await page.keyboard.up(key)
-  }
-  await page.waitForTimeout(150)
-  const end = await probeMotion(page, start.at)
-  if (end.mode !== 'playing' || end.lives !== start.lives) {
-    throw new Error(`${key} movement probe ended or lost a life: mode ${end.mode}, lives ${start.lives} -> ${end.lives}, position ${JSON.stringify(end.at)}`)
-  }
-  const d = { x: end.at.x - start.at.x, z: end.at.z - start.at.z }
-  const forward = d.x * start.fwd.x + d.z * start.fwd.z
-  const right = d.x * start.right.x + d.z * start.right.z
-  const screen = { dx: end.ref.x - start.ref.x, dy: end.ref.y - start.ref.y }
-  return { forward, right, screen }
-}
-const fmt = m => `forward ${m.forward.toFixed(2)} m, right ${m.right.toFixed(2)} m, landmark screen shift (${m.screen.dx.toFixed(0)}, ${m.screen.dy.toFixed(0)}) px`
-async function assertForwardMovement(page) {
-  const m = await measureHold(page, 'KeyW', 600)
-  const hint = `(W; measured ${fmt(m)}; need forward >= ${MOVE_MIN_FORWARD_M} m, landmark dy >= ${MOVE_MIN_SCREEN_PX} px, cross <= ${MOVE_MAX_CROSS_RATIO}x forward)`
-  if (m.forward < MOVE_MIN_FORWARD_M) throw new Error(`W did not move the player away from the camera ${hint}`)
-  if (Math.abs(m.right) > MOVE_MAX_CROSS_RATIO * m.forward) throw new Error(`W moved sideways instead of straight ahead ${hint}`)
-  // Moving away from the camera: the spot we left falls toward the bottom of the screen.
-  if (m.screen.dy < MOVE_MIN_SCREEN_PX) throw new Error(`W produced no visible forward motion on screen (camera cancelled it or direction is wrong) ${hint}`)
-  console.log(`smoke: W ok — ${fmt(m)}`)
-}
-async function assertRightMovement(page) {
-  const m = await measureHold(page, 'KeyD', 500)
-  const hint = `(D; measured ${fmt(m)}; need right >= ${MOVE_MIN_RIGHT_M} m, landmark dx <= -${MOVE_MIN_SCREEN_PX} px, cross <= ${MOVE_MAX_CROSS_RATIO}x right)`
-  if (m.right < MOVE_MIN_RIGHT_M) throw new Error(`D did not move the player to the screen's right ${hint}`)
-  if (Math.abs(m.forward) > MOVE_MAX_CROSS_RATIO * m.right) throw new Error(`D moved forward/back instead of sideways ${hint}`)
-  // Moving right: the spot we left slides to the left of the screen.
-  if (m.screen.dx > -MOVE_MIN_SCREEN_PX) throw new Error(`D produced no visible rightward motion on screen ${hint}`)
-  console.log(`smoke: D ok — ${fmt(m)}`)
-}
-
-async function assertHudLayout(page, label) {
-  const issues = await page.evaluate(selectors => {
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const boxes = []
-    const problems = []
-    for (const sel of selectors) {
-      const el = document.querySelector(sel)
-      if (!el || el.hidden) continue
-      const cs = getComputedStyle(el)
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.01) continue
-      const r = el.getBoundingClientRect()
-      if (r.width < 1 || r.height < 1) continue
-      if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) {
-        problems.push(`${sel} clipped outside ${vw}x${vh}: [${r.left.toFixed(0)},${r.top.toFixed(0)},${r.right.toFixed(0)},${r.bottom.toFixed(0)}]`)
-      }
-      boxes.push({ sel, r })
-    }
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i].r, b = boxes[j].r
-        if (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) {
-          problems.push(`${boxes[i].sel} overlaps ${boxes[j].sel}`)
-        }
-      }
-    }
-    return problems
-  }, ['.hud-cores', '.hud-score', '.hud-clock', '.hud-compass', '.hud-cells', '.hud-pause', '.touch-jump', '.touch-dash', '.hint.is-active'])
-  if (issues.length) throw new Error(`${label} HUD layout failed:\n  ${issues.join('\n  ')}`)
-}
-
-async function assertModalFits(page, screenSelector, label) {
-  const issues = await page.evaluate(sel => {
-    const modal = document.querySelector(`${sel} .modal`)
-    if (!modal) return [`missing modal for ${sel}`]
-    const r = modal.getBoundingClientRect()
-    const problems = []
-    if (modal.scrollWidth > modal.clientWidth + 1) problems.push(`horizontal overflow (${modal.scrollWidth} > ${modal.clientWidth})`)
-    if (r.left < -1 || r.top < -1 || r.right > window.innerWidth + 1 || r.bottom > window.innerHeight + 1) {
-      problems.push(`modal clipped outside ${window.innerWidth}x${window.innerHeight}`)
-    }
-    return problems
-  }, screenSelector)
-  if (issues.length) throw new Error(`${label} modal failed:\n  ${issues.join('\n  ')}`)
-}
-
-async function stickState(page) {
-  return page.evaluate(() => {
-    const el = document.querySelector('.touch-stick')
-    const cs = getComputedStyle(el)
-    const r = el.getBoundingClientRect()
-    return { active: el.classList.contains('is-active'), opacity: parseFloat(cs.opacity), cx: r.left + r.width / 2, cy: r.top + r.height / 2 }
-  })
-}
-
-async function verifyTouchDrag(page, startX, startY, endX, endY, label) {
-  const idle = await stickState(page)
-  if (idle.active || idle.opacity > 0.01) throw new Error(`${label}: touch stick visible at rest (${JSON.stringify(idle)})`)
-  const before = await state(page)
-  const cdp = await page.context().newCDPSession(page)
-  try {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY, id: 1 }] })
-    await page.waitForFunction(() => {
-      const el = document.querySelector('.touch-stick')
-      return Boolean(el && el.classList.contains('is-active') && parseFloat(getComputedStyle(el).opacity) > 0.9)
-    }, null, { timeout: 2000 })
-    const active = await stickState(page)
-    if (!active.active || active.opacity < 0.9) throw new Error(`${label}: touch stick did not appear on hold (${JSON.stringify(active)})`)
-    if (Math.hypot(active.cx - startX, active.cy - startY) > 6) {
-      throw new Error(`${label}: touch stick appeared at (${active.cx.toFixed(0)},${active.cy.toFixed(0)}) instead of (${startX},${startY})`)
-    }
-    for (let step = 1; step <= 4; step += 1) {
-      const t = step / 4
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: startX + (endX - startX) * t, y: startY + (endY - startY) * t, id: 1 }] })
-      await page.waitForTimeout(40)
-    }
-    await page.waitForTimeout(650)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await page.waitForFunction(() => {
-      const el = document.querySelector('.touch-stick')
-      return Boolean(el && !el.classList.contains('is-active') && parseFloat(getComputedStyle(el).opacity) <= 0.01)
-    }, null, { timeout: 2000 })
-  } finally {
-    await cdp.detach()
-  }
-  const released = await stickState(page)
-  if (released.active || released.opacity > 0.01) throw new Error(`${label}: touch stick stayed visible after release (${JSON.stringify(released)})`)
-  const after = await state(page)
-  const moved = Math.hypot(after.pos.x - before.pos.x, after.pos.z - before.pos.z)
-  if (moved < 1.0) throw new Error(`${label}: touch drag barely moved player (${moved.toFixed(2)} m)`)
-  console.log(`smoke: ${label} touch drag moved ${moved.toFixed(1)} m (portrait FOV ${after.fov.toFixed(1)}°)`)
+async function finishBoot(page) {
+  await page.waitForSelector('[data-screen="boot"].is-active', { timeout: 10_000 })
+  await page.waitForSelector('[data-screen="complete"].is-active', { timeout: 15_000 })
+  const result = await page.evaluate(() => ({
+    value: document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
+    percent: document.querySelector('.boot-percent')?.textContent,
+    title: document.querySelector('#complete-title')?.textContent,
+    lang: document.documentElement.lang,
+    logoWidth: document.querySelector('.boot-logo')?.naturalWidth,
+    iconWidth: document.querySelector('.complete-icon')?.naturalWidth,
+    bg: getComputedStyle(document.querySelector('.boot-wallpaper')).backgroundImage,
+    progress: window.__bootProgress,
+    viewport: [innerWidth, innerHeight],
+    overflow: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight,
+    gameplay: Boolean(document.querySelector('#game, canvas, [data-screen="hud"]')) || '__game' in window,
+  }))
+  if (result.value !== '100' || result.percent !== '100%') throw new Error(`did not reach exact 100%: ${JSON.stringify(result)}`)
+  const titleOk = result.lang === 'zh-CN'
+    ? result.title?.includes('启动完成') && result.title.includes('第 2 步')
+    : result.title?.includes('Boot Complete') && result.title.includes('Step 2')
+  if (!titleOk) throw new Error(`wrong completion message: ${result.title}`)
+  if (!result.logoWidth || !result.iconWidth) throw new Error('a supplied Room Rise image did not decode')
+  if (!result.bg.includes('data:image/png')) throw new Error('the canvas-cached visor pattern was not applied')
+  if (result.overflow) throw new Error(`boot layout overflowed viewport ${result.viewport.join('x')}`)
+  if (result.gameplay) throw new Error('gameplay code or canvas was mounted')
+  const start = result.progress.lastIndexOf(0)
+  const values = result.progress.slice(Math.max(0, start)).filter(Number.isFinite)
+  if (values.length < 6 || values.at(-1) !== 100 || values.some((v, i) => i > 0 && v < values[i - 1])) throw new Error(`boot milestones were missing or not monotonic: ${JSON.stringify(values)}`)
+  return result
 }
 
 try {
   await waitForServer()
-  // Prefer Playwright's bundled Chromium; fall back to an installed Google Chrome.
-  // Permit Chromium's software WebGL fallback on GPU-less execution targets.
   const args = ['--ignore-gpu-blocklist', '--enable-gpu', '--enable-unsafe-swiftshader']
   browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
   const errors = []
 
-  // Verify both startup paths before gameplay probes, so later gameplay failures don't mask them.
-  const timedStartup = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
-  await openGame(timedStartup, errors)
-  await timedStartup.close()
+  const desktop = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
+  const page = await createPage(desktop, errors)
+  const result = await finishBoot(page)
+  const manifest = await page.evaluate(async () => await (await fetch('/manifest.webmanifest')).json())
+  if (manifest.orientation !== 'landscape') throw new Error(`PWA manifest is not landscape: ${manifest.orientation}`)
+  if (await page.locator('[data-screen="age-gate"], [data-screen="title"], [data-screen="settings"]').count()) throw new Error('a deferred age/main-menu screen remains')
+  console.log(`smoke: device tasks reached ${result.progress.filter(Number.isFinite).join(' → ')} → Boot Complete (${result.viewport.join('x')})`)
 
-  // Run probes in their own world: restart does not reset enemy patrol state.
-  const movement = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
-  const movementPage = await openGame(movement, errors, { skip: true })
-  // Use the focused menu's keyboard confirm so pointer-lock warping can't skew mouse-look axes.
-  await movementPage.keyboard.press('Enter')
-  await movementPage.waitForSelector('[data-screen="hud"].is-active')
-  await assertForwardMovement(movementPage)
-  await assertRightMovement(movementPage)
-  await movement.close()
+  await page.locator('[data-action="replay"]').click()
+  await page.waitForSelector('[data-screen="boot"].is-active')
+  await finishBoot(page)
+  console.log('smoke: Replay Boot reran fonts, artwork, optional audio and WebGL warmup')
+  await desktop.close()
 
-  const en = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
-  const page = await openGame(en, errors)
-  await page.screenshot({ path: `${out}/01-title-en.png` })
+  const mobile = await browser.newContext({ viewport: { width: 844, height: 390 }, locale: 'zh-CN' })
+  const mobilePage = await createPage(mobile, errors)
+  await finishBoot(mobilePage)
+  const translated = await mobilePage.locator('#complete-title').innerText()
+  if (!translated.includes('第 2 步')) throw new Error(`Chinese completion copy did not load: ${translated}`)
+  await mobilePage.locator('[data-action="replay"]').focus()
+  await mobilePage.keyboard.press('Enter')
+  await finishBoot(mobilePage)
+  console.log('smoke: landscape mobile viewport, Chinese copy and keyboard replay ok')
+  await mobile.close()
 
-  await page.click('[data-action="play"]')
-  await page.waitForSelector('[data-screen="hud"].is-active')
-  const initial = await state(page)
-  const before = await state(page)
-  await page.keyboard.down('KeyW')
-  try {
-    await waitForSimulation(page, before.run.elapsed, 700)
-    await page.keyboard.press('Space')
-    // Stop on the spawn island, even when software rendering slows the frame clock.
-    await waitForSimulation(page, before.run.elapsed, 1100)
-  } finally {
-    await page.keyboard.up('KeyW')
-  }
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: `${out}/02-gameplay.png` })
-  const after = await state(page)
-  const moved = Math.hypot(after.pos.x - before.pos.x, after.pos.z - before.pos.z)
-  if (after.mode !== 'playing') throw new Error(`expected playing, got ${after.mode}`)
-  if (!(after.run.timeLeft < before.run.timeLeft)) throw new Error('clock did not run')
-  if (moved < 2) throw new Error(`player barely moved (${moved.toFixed(2)} m)`)
-  if (after.run.lives !== initial.run.lives || after.run.invulnerable > 0 || after.pos.y < 0) {
-    throw new Error(`gameplay walk/jump fell, lost a life or respawned: lives ${initial.run.lives} -> ${after.run.lives}, invulnerable ${after.run.invulnerable.toFixed(2)} s, position ${JSON.stringify(after.pos)}`)
-  }
-  console.log(`smoke: moved ${moved.toFixed(1)} m, clock ${after.run.timeLeft.toFixed(1)} s, lives ${after.run.lives}, position ${JSON.stringify(after.pos)}`)
-
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('[data-screen="pause"].is-active')
-  await page.waitForTimeout(400)
-  await page.screenshot({ path: `${out}/03-pause.png` })
-  await page.click('[data-screen="pause"] [data-action="settings"]')
-  await page.waitForSelector('[data-screen="settings"].is-active')
-  await page.waitForTimeout(400)
-  await page.screenshot({ path: `${out}/04-settings.png` })
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('[data-screen="pause"].is-active')
-  await page.waitForTimeout(300)
-  if ((await state(page)).mode !== 'paused') throw new Error('leaving Settings with Escape resumed the run')
-
-  // Results: finish the run through the real rules by collecting the remaining cores.
-  await page.evaluate(() => {
-    const { game } = window.__game
-    const cores = game['cores']
-    game.resume()
-    for (const p of cores.remaining()) {
-      game['player'].teleport(p)
-      game.step(1 / 60)
-    }
-  })
-  await page.waitForSelector('[data-screen="results"].is-active', { timeout: 10_000 })
-  await page.waitForTimeout(1500)
-  await page.screenshot({ path: `${out}/05-results.png` })
-  const done = await state(page)
-  if (done.run.phase !== 'won') throw new Error(`expected a won run, got ${done.run.phase}`)
-  const litStars = await page.locator('.results-stars .star.is-on').count()
-  const expectedStars = 1 + Number(done.run.timeLeft >= (initial.run.timeLeft + initial.run.elapsed) / 2) + Number(done.run.lives === initial.run.lives)
-  if (litStars !== expectedStars) throw new Error(`expected ${expectedStars} result stars for ${done.run.lives} lives, got ${litStars}`)
-  console.log(`smoke: results won — lives ${done.run.lives}, stars ${litStars}`)
-  await en.close()
-
-  const zh = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'zh-CN' })
-  const zhPage = await openGame(zh, errors)
-  const lang = await zhPage.evaluate(() => document.documentElement.lang)
-  if (lang !== 'zh-CN') throw new Error(`browser language not detected (lang=${lang})`)
-  await zhPage.screenshot({ path: `${out}/06-title-zh.png` })
-  await zh.close()
-
-  const portrait = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' })
-  const portraitPage = await openGame(portrait, errors)
-  await portraitPage.tap('[data-action="play"]')
-  await portraitPage.waitForSelector('[data-screen="hud"].is-active')
-  await portraitPage.waitForTimeout(600)
-  const portraitState = await state(portraitPage)
-  if (!(portraitState.fov > 70)) throw new Error(`expected widened portrait FOV, got ${portraitState.fov.toFixed(1)}°`)
-  await assertHudLayout(portraitPage, 'phone-portrait')
-  await portraitPage.screenshot({ path: `${out}/07-phone-portrait-hud.png` })
-  await verifyTouchDrag(portraitPage, 95, 620, 95, 560, 'phone-portrait')
-  await portraitPage.tap('.hud-pause')
-  await portraitPage.waitForSelector('[data-screen="pause"].is-active')
-  await portraitPage.tap('[data-screen="pause"] [data-action="settings"]')
-  await portraitPage.waitForSelector('[data-screen="settings"].is-active')
-  await portraitPage.waitForTimeout(350)
-  await assertModalFits(portraitPage, '[data-screen="settings"]', 'phone-portrait-settings')
-  await portraitPage.screenshot({ path: `${out}/08-phone-portrait-settings.png` })
-  await portrait.close()
-
-  const landscape = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'zh-CN' })
-  const landscapePage = await openGame(landscape, errors)
-  await landscapePage.tap('[data-action="play"]')
-  await landscapePage.waitForSelector('[data-screen="hud"].is-active')
-  await landscapePage.waitForTimeout(600)
-  const landscapeIdle = await stickState(landscapePage)
-  if (landscapeIdle.active || landscapeIdle.opacity > 0.01) throw new Error(`phone-landscape: touch stick visible at rest (${JSON.stringify(landscapeIdle)})`)
-  await assertHudLayout(landscapePage, 'phone-landscape')
-  await landscapePage.screenshot({ path: `${out}/09-phone-landscape-hud.png` })
-  await landscape.close()
-
-  if (errors.length) throw new Error(`console errors:\n  ${errors.join('\n  ')}`)
+  if (errors.length) throw new Error(`browser errors:\n  ${errors.join('\n  ')}`)
   await browser.close()
   cleanup()
-  console.log(`smoke: OK — screenshots in ${out}/`)
-} catch (err) {
-  await fail(err?.message ?? String(err))
+  console.log('smoke: OK')
+} catch (error) {
+  await fail(error?.message ?? String(error))
 }

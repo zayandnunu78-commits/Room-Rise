@@ -25,10 +25,12 @@ describe('i18n', () => {
     for (const [key, value] of Object.entries(en)) expect(vars((zh as Record<string, string>)[key]), key).toEqual(vars(value))
   })
 
-  it('keeps cross-play branding exact without claiming a live lobby', () => {
+  it('keeps cross-play branding exact and describes all planned tiers without claiming live services', () => {
     expect(en['startup.badge']).toBe('CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID')
-    expect(en['startup.status.world']).toMatch(/local game world/i)
-    expect(en['age.body']).toMatch(/under 9.*9–12.*13\+/)
-    expect(en['age.note']).toMatch(/not connected yet.*offline/i)
+    expect(en['age.tierJunior']).toMatch(/UNDER 9.*OFFLINE-SAFE/)
+    expect(en['age.tierYouth']).toMatch(/9–12.*QUICK-CHAT.*EMOTES/)
+    expect(en['age.tierStandard']).toMatch(/13\+.*STANDARD/)
+    expect(en['age.note']).toMatch(/not official age ratings.*not connected yet/)
+    expect(en['startup.status.ready']).toMatch(/next step is yours/i)
   })
 })

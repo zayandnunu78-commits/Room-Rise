@@ -1,0 +1,142 @@
+name: Room Rise iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ios-ipa.yml"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "scripts/**"
+      - "tsconfig*.json"
+      - "vite.config.*"
+      - "assets.lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Capacitor iOS IPA (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run web tests
+        run: pnpm test
+
+      - name: Build web app
+        run: pnpm build
+
+      - name: Create temporary Capacitor iOS wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          CAP_ROOT="$RUNNER_TEMP/roomrise-capacitor"
+          mkdir -p "$CAP_ROOT/www"
+          cp -R dist/. "$CAP_ROOT/www/"
+          cd "$CAP_ROOT"
+
+          cat > package.json <<'JSON'
+          {
+            "name": "roomrise-capacitor-wrapper",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/cli": "8.7.1",
+              "@capacitor/core": "8.7.1",
+              "@capacitor/ios": "8.7.1"
+            }
+          }
+          JSON
+
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.roomrise.prototype",
+            "appName": "Room Rise",
+            "webDir": "www"
+          }
+          JSON
+
+          npm install --no-audit --no-fund
+          npx cap add ios
+          npx cap sync ios
+
+          # Restrict both iPhone and iPad orientation declarations to landscape.
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          plist_path = Path("ios/App/App/Info.plist")
+          data = plistlib.loads(plist_path.read_bytes())
+          landscape = [
+              "UIInterfaceOrientationLandscapeLeft",
+              "UIInterfaceOrientationLandscapeRight",
+          ]
+          data["UISupportedInterfaceOrientations"] = landscape
+          data["UISupportedInterfaceOrientations~ipad"] = landscape
+          plist_path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML, sort_keys=False))
+          PY
+
+      - name: Build unsigned iOS app with Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          CAP_ROOT="$RUNNER_TEMP/roomrise-capacitor"
+          DERIVED_DATA="$RUNNER_TEMP/roomrise-derived-data"
+
+          xcodebuild \
+            -project "$CAP_ROOT/ios/App/App.xcodeproj" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/App.app"
+          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa" Payload)
+
+          unzip -t "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa"
+          unzip -l "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa" | grep -F 'Payload/App.app/Info.plist'
+          shasum -a 256 "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoomRise-iOS-unsigned
+          path: RoomRise-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
