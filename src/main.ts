@@ -6,7 +6,7 @@ import { GameLoop } from './engine/loop'
 import { SAVE_KEY, SaveStore, type SaveData } from './engine/save'
 import type { Game } from './game/game'
 import { TouchControls } from './ui/touch'
-import { Ui } from './ui/ui'
+import { SPLASH_CROSSFADE_MS, SPLASH_MIN_DURATION_MS, Ui } from './ui/ui'
 
 async function boot(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#game')!
@@ -18,6 +18,17 @@ async function boot(): Promise<void> {
   const audio = new Audio()
   let game: Game | undefined
   let lockLostAt = 0
+  let ui: Ui
+  let splashMayExit = false
+  let engineReady = false
+  let splashExitStarted = false
+  let splashTimer = 0
+
+  const revealAgeGate = () => {
+    if (!splashMayExit || !engineReady || splashExitStarted) return
+    splashExitStarted = true
+    ui.exitSplash(() => ui.show('age-gate'))
+  }
 
   const applySettings = (d: SaveData) => {
     input.sensitivity = d.sensitivity
@@ -49,7 +60,13 @@ async function boot(): Promise<void> {
     input.lockPointer()
   }
 
-  const ui = new Ui(i18n, save, audio, input, {
+  ui = new Ui(i18n, save, audio, input, {
+    skipSplash: () => {
+      splashMayExit = true
+      window.clearTimeout(splashTimer)
+      revealAgeGate()
+    },
+    continueOffline: () => ui.show('title'),
     play: () => startRun(!save.data.tutorialDone),
     restart: () => startRun(false),
     resume,
@@ -66,27 +83,49 @@ async function boot(): Promise<void> {
       if (qualityChanged) game?.setQuality(save.data.quality)
     },
   })
-  ui.show('boot')
+  ui.show('splash')
   applySettings(save.data)
+  ui.setBootProgress(0.08, 'startup.status.engine')
+  splashTimer = window.setTimeout(() => {
+    splashMayExit = true
+    revealAgeGate()
+  }, SPLASH_MIN_DURATION_MS - SPLASH_CROSSFADE_MS)
 
-  // Boot: the UI above is already on screen; three.js, Rapier (WASM) and the game load as a
-  // separate chunk behind the progress bar. Preload models/textures here too (engine/assets.ts).
+  // Sample Xbox A/keyboard confirm while the game chunks and Rapier WASM initialize.
+  // Stop this lightweight poller before the normal fixed-step loop begins.
+  let splashInputRunning = true
+  let splashInputHandle = 0
+  const pollSplashInput = () => {
+    if (!splashInputRunning) return
+    input.update(1 / 60)
+    ui.frame(1 / 60)
+    input.endFrame()
+    splashInputHandle = requestAnimationFrame(pollSplashInput)
+  }
+  splashInputHandle = requestAnimationFrame(pollSplashInput)
+
+  // The splash stays visible while the real local engine, physics, world, and controls initialize.
   let loaded = 0
-  const track = <T>(p: Promise<T>): Promise<T> => p.then(v => (ui.setBootProgress(0.1 + (++loaded / 4) * 0.9), v))
-  ui.setBootProgress(0.1)
+  const track = <T>(p: Promise<T>): Promise<T> => p.then(v => {
+    ui.setBootProgress(0.08 + (++loaded / 4) * 0.34)
+    return v
+  })
   const [{ Game }, { Renderer, suggestQuality }, physics] = await Promise.all([
     track(import('./game/game')),
     track(import('./engine/renderer')),
     track(import('./engine/physics')),
     track(document.fonts.ready),
   ])
+  ui.setBootProgress(0.46, 'startup.status.physics')
   await physics.initPhysics()
+  ui.setBootProgress(0.64, 'startup.status.world')
   if (firstRun) {
     save.update({ quality: suggestQuality() })
     ui.refreshSettings()
   }
 
   const renderer = new Renderer(canvas, save.data.quality)
+  ui.setBootProgress(0.78, 'startup.status.world')
   game = new Game(renderer, input, audio, {
     popup: (text, at, kind) => ui.popup(text, at, kind),
     hurt: () => ui.hurt(),
@@ -98,6 +137,7 @@ async function boot(): Promise<void> {
     },
   })
   game.reducedMotion = save.data.reducedMotion
+  ui.setBootProgress(0.88, 'startup.status.controls')
   if (import.meta.env.DEV) {
     const [{ registerGameTuning }, { tuning }] = await Promise.all([
       import('../scripts/manus-tuning/adapter.js'), import('./game/tuning'),
@@ -120,7 +160,6 @@ async function boot(): Promise<void> {
       if (g.mode === 'playing' || g.mode === 'ended') ui.updateHud(g.run, g.compass())
     },
   })
-  loop.start()
 
   document.addEventListener('pointerlockchange', () => {
     // Browsers release pointer lock on Escape without delivering the key: treat that as pause.
@@ -138,7 +177,12 @@ async function boot(): Promise<void> {
   })
   new TouchControls(document.getElementById('ui')!, input, () => g.mode === 'playing')
 
-  window.setTimeout(() => ui.show('title'), 250)
+  splashInputRunning = false
+  cancelAnimationFrame(splashInputHandle)
+  loop.start()
+  ui.setBootProgress(1, 'startup.status.ready')
+  engineReady = true
+  revealAgeGate()
   // Debug/test hook (read-only use): smoke tests inspect run state through it.
   ;(window as unknown as { __game: unknown }).__game = { game: g, ui, input, save }
 }

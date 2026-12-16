@@ -10,7 +10,7 @@ const url = `http://127.0.0.1:${port}/`
 const out = process.env.SHOTS_DIR ?? 'shots'
 mkdirSync(out, { recursive: true })
 
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: false })
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--config', 'scripts/manus-game-assets/vite.config.mjs', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore', detached: false })
 let browser
 const guard = setTimeout(() => fail('timed out'), 120_000)
 
@@ -35,13 +35,38 @@ async function waitForServer() {
   throw new Error('preview server did not start')
 }
 
-async function openGame(context, errors) {
+async function openGame(context, errors, { skip = false } = {}) {
   const page = await context.newPage()
   page.on('console', m => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', e => errors.push(String(e)))
   page.on('response', r => r.status() >= 400 && errors.push(`HTTP ${r.status()} ${r.url()}`))
-  await page.goto(url)
+  await page.goto(url, { waitUntil: 'commit' })
+  await page.waitForSelector('[data-screen="splash"].is-active')
+  const splashStart = await page.evaluate(() => performance.now())
+  if (skip) {
+    await page.waitForFunction(start => {
+      const screen = document.querySelector('[data-screen="splash"]')
+      const el = document.querySelector('.splash-skip')
+      return Boolean(screen?.classList.contains('is-active') && performance.now() - start >= 1500 && el && Number.parseFloat(getComputedStyle(el).opacity) > 0.9)
+    }, splashStart, { timeout: 5000 })
+    await page.keyboard.press('Enter')
+  }
+  await page.waitForSelector('[data-screen="age-gate"].is-active', { timeout: 30_000 })
+  const ageCheck = await page.evaluate(() => ({
+    text: document.querySelector('.age-card')?.innerText ?? '',
+    hasPersonalInput: Boolean(document.querySelector('.age-card input')),
+    badge: document.querySelector('.splash-badge')?.textContent?.trim() ?? '',
+  }))
+  if (!ageCheck.text || ageCheck.hasPersonalInput) throw new Error('age notice missing or unexpectedly collects personal information')
+  if (!ageCheck.text.includes('4+') || !ageCheck.text.includes('7+')) throw new Error(`age notice missing 4+/7+ content targets: ${ageCheck.text}`)
+  if (ageCheck.badge !== 'CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID') throw new Error(`unexpected splash badge: ${ageCheck.badge}`)
+  if (!skip) {
+    const elapsed = await page.evaluate(start => performance.now() - start, splashStart)
+    if (elapsed < 2800) throw new Error(`timed splash ended too early (${elapsed.toFixed(0)} ms)`)
+  }
+  await page.click('[data-action="continue-offline"]')
   await page.waitForSelector('[data-screen="title"].is-active', { timeout: 30_000 })
+  console.log(`smoke: ${skip ? 'skip' : 'timed'} splash -> age notice -> offline title ok`)
   await page.evaluate(async () => {
     await document.fonts.ready
     const expected = document.documentElement.lang === 'zh-CN' ? 'ManusCC0 Sans CJK SC' : 'ManusCC0'
@@ -244,10 +269,16 @@ try {
   browser = await chromium.launch({ args }).catch(() => chromium.launch({ args, channel: 'chrome' }))
   const errors = []
 
+  // Verify both startup paths before gameplay probes, so later gameplay failures don't mask them.
+  const timedStartup = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
+  await openGame(timedStartup, errors)
+  await timedStartup.close()
+
   // Run probes in their own world: restart does not reset enemy patrol state.
   const movement = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'en-US' })
-  const movementPage = await openGame(movement, errors)
-  await movementPage.click('[data-action="play"]')
+  const movementPage = await openGame(movement, errors, { skip: true })
+  // Use the focused menu's keyboard confirm so pointer-lock warping can't skew mouse-look axes.
+  await movementPage.keyboard.press('Enter')
   await movementPage.waitForSelector('[data-screen="hud"].is-active')
   await assertForwardMovement(movementPage)
   await assertRightMovement(movementPage)

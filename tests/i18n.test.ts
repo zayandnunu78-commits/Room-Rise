@@ -24,4 +24,10 @@ describe('i18n', () => {
     const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort()
     for (const [key, value] of Object.entries(en)) expect(vars((zh as Record<string, string>)[key]), key).toEqual(vars(value))
   })
+
+  it('keeps cross-play branding exact without claiming a live lobby', () => {
+    expect(en['startup.badge']).toBe('CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID')
+    expect(en['startup.status.world']).toMatch(/local game world/i)
+    expect(en['age.note']).toMatch(/No account, chat, online lobby/)
+  })
 })

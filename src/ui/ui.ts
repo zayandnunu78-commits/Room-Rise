@@ -6,9 +6,15 @@ import { CONFIG } from '../game/config'
 import type { Compass, Hint } from '../game/game'
 import { formatClock, stars, type RunState } from '../game/rules'
 
-export type Screen = 'boot' | 'title' | 'hud' | 'pause' | 'settings' | 'leaderboard' | 'results'
+export const SPLASH_MIN_DURATION_MS = 3500
+export const SPLASH_SKIP_AFTER_MS = 1500
+export const SPLASH_CROSSFADE_MS = 500
+
+export type Screen = 'splash' | 'age-gate' | 'title' | 'hud' | 'pause' | 'settings' | 'leaderboard' | 'results'
 
 export type UiActions = {
+  skipSplash(): void
+  continueOffline(): void
   play(): void
   resume(): void
   restart(): void
@@ -36,7 +42,7 @@ const GLYPH = {
  * re-renders on language change.
  */
 export class Ui {
-  screen: Screen = 'boot'
+  screen: Screen = 'splash'
   private readonly root: HTMLElement
   private readonly stack: Screen[] = []
   private hudCache = new Map<string, string>()
@@ -46,6 +52,9 @@ export class Ui {
   private savedRank = -1
   private stormShown = false
   private lastMethod = ''
+  private splashStartedAt = 0
+  private splashChimeTimer = 0
+  private splashSkipRequested = false
 
   constructor(
     private readonly i18n: I18n,
@@ -56,7 +65,10 @@ export class Ui {
   ) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
+    this.root.style.setProperty('--room-rise-emblem-mask', `url("${new URL('room-rise-emblem-mask.png', document.baseURI).href}")`)
+    this.q<HTMLImageElement>('.splash-emblem').src = new URL('room-rise-emblem.jpg', document.baseURI).href
     this.root.addEventListener('click', e => this.onClick(e))
+    this.root.addEventListener('pointerdown', e => this.onPointerDown(e))
     this.root.addEventListener('input', e => this.onInput(e))
     this.root.addEventListener('focusin', e => {
       if ((e.target as HTMLElement).matches('.btn, .seg button, .toggle')) this.audio.play('ui')
@@ -88,6 +100,14 @@ export class Ui {
 
   private setScreen(screen: Screen): void {
     this.screen = screen
+    window.clearTimeout(this.splashChimeTimer)
+    if (screen === 'splash') {
+      this.splashStartedAt = performance.now()
+      this.splashSkipRequested = false
+      this.splashChimeTimer = window.setTimeout(() => {
+        if (this.screen === 'splash') this.audio.play('chime')
+      }, 800)
+    }
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-screen]')) {
       const active = el.dataset.screen === screen || (el.dataset.screen === 'hud' && (screen === 'pause' || screen === 'results' || (screen === 'settings' && this.stack.includes('pause'))))
       el.classList.toggle('is-active', active)
@@ -105,9 +125,24 @@ export class Ui {
     })
   }
 
-  setBootProgress(progress: number): void {
-    const bar = this.q<HTMLElement>('.boot-bar i')
-    bar.style.transform = `scaleX(${Math.max(0.04, Math.min(1, progress))})`
+  setBootProgress(progress: number, statusKey?: string): void {
+    const value = Math.max(0, Math.min(1, progress))
+    this.q<HTMLElement>('.splash-progressbar i').style.transform = `scaleX(${value})`
+    this.q<HTMLElement>('.splash-progressbar').setAttribute('aria-valuenow', String(Math.round(value * 100)))
+    if (statusKey) this.q<HTMLElement>('.splash-status').textContent = this.i18n.t(statusKey)
+  }
+
+  /** Cross-fade from the splash before presenting the offline age-content notice. */
+  exitSplash(onComplete: () => void): void {
+    if (this.screen !== 'splash') {
+      onComplete()
+      return
+    }
+    const splash = this.q<HTMLElement>('[data-screen="splash"]')
+    splash.classList.add('is-exiting')
+    window.clearTimeout(this.splashChimeTimer)
+    onComplete()
+    window.setTimeout(() => splash.classList.remove('is-exiting'), SPLASH_CROSSFADE_MS)
   }
 
   // ─── HUD ────────────────────────────────────────────────────────────────
@@ -288,6 +323,10 @@ export class Ui {
   // ─── events ─────────────────────────────────────────────────────────────
 
   private onClick(e: MouseEvent): void {
+    if (this.screen === 'splash') {
+      this.trySkipSplash()
+      return
+    }
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action], .toggle, .seg button')
     if (!target) return
     this.audio.unlock()
@@ -308,6 +347,7 @@ export class Ui {
     }
     const action = target.dataset.action
     switch (action) {
+      case 'continue-offline': this.actions.continueOffline(); break
       case 'play': this.actions.play(); break
       case 'resume': this.actions.resume(); break
       case 'restart': this.actions.restart(); break
@@ -320,6 +360,17 @@ export class Ui {
     }
   }
 
+  private onPointerDown(e: PointerEvent): void {
+    if (this.screen === 'splash' && (e.target as HTMLElement).closest('[data-screen="splash"]')) this.trySkipSplash()
+  }
+
+  private trySkipSplash(): void {
+    if (this.screen !== 'splash' || this.splashSkipRequested || performance.now() - this.splashStartedAt < SPLASH_SKIP_AFTER_MS) return
+    this.splashSkipRequested = true
+    this.audio.unlock()
+    this.actions.skipSplash()
+  }
+
   private onInput(e: Event): void {
     const el = e.target as HTMLInputElement
     if (el.type !== 'range') return
@@ -328,7 +379,7 @@ export class Ui {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (this.screen === 'hud' || this.screen === 'boot') return
+    if (this.screen === 'hud' || this.screen === 'splash') return
     const typing = (e.target as HTMLElement).matches?.('input[type="text"]')
     if ((e.code === 'Escape' || (e.code === 'Backspace' && !typing)) && this.screen !== 'title') {
       // The pause toggle in main.ts owns Escape on the pause screen itself.
@@ -353,7 +404,11 @@ export class Ui {
       this.renderPrompts()
       this.renderHint()
     }
-    if (this.screen === 'hud' || this.screen === 'boot') return
+    if (this.screen === 'splash') {
+      if (this.input.consume('confirm')) this.trySkipSplash()
+      return
+    }
+    if (this.screen === 'hud') return
     if (this.input.method !== 'gamepad') {
       this.input.consume('confirm')
       this.input.consume('back')
@@ -447,10 +502,37 @@ export class Ui {
     const toggle = (setting: string, label: string) =>
       `<div class="row"><span data-i18n="${label}"></span><button data-nav class="toggle" data-setting="${setting}" aria-pressed="false"><i></i><span></span></button></div>`
     return /* html */ `
-<section class="screen screen-boot is-active" data-screen="boot">
-  <div class="boot-logo" data-i18n="game.title"></div>
-  <div class="boot-bar"><i></i></div>
-  <div class="boot-label" data-i18n="boot.loading"></div>
+<section class="screen screen-splash is-active" data-screen="splash" aria-labelledby="splash-title">
+  <div class="splash-dust" aria-hidden="true"></div>
+  <div class="splash-glow" aria-hidden="true"></div>
+  <div class="splash-center">
+    <div class="splash-emblem-frame" aria-hidden="true">
+      <img class="splash-emblem" alt="" decoding="async" fetchpriority="high">
+      <span class="splash-shimmer"></span>
+    </div>
+    <h1 id="splash-title" class="splash-title" data-i18n="startup.brand"></h1>
+    <div class="splash-badge" data-i18n="startup.badge"></div>
+    <small class="splash-copyright" data-i18n="startup.copyright"></small>
+  </div>
+  <div class="splash-progress">
+    <div class="splash-status" role="status" aria-live="polite" data-i18n="startup.status.engine"></div>
+    <div class="splash-progressbar" role="progressbar" data-i18n-label="startup.progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  </div>
+  <button type="button" class="splash-skip" data-i18n="startup.skip" data-i18n-label="startup.skip" tabindex="0"></button>
+</section>
+
+<section class="screen screen-age-gate" data-screen="age-gate" aria-labelledby="age-title">
+  <div class="age-card">
+    <p class="age-eyebrow" data-i18n="age.eyebrow"></p>
+    <h1 id="age-title" class="age-title" data-i18n="age.title"></h1>
+    <p class="age-copy" data-i18n="age.body"></p>
+    <div class="age-tiers">
+      <span class="age-tier" data-i18n="age.tier4"></span>
+      <span class="age-tier" data-i18n="age.tier7"></span>
+    </div>
+    <p class="age-note" data-i18n="age.note"></p>
+    <button data-nav class="btn btn-primary age-continue" data-action="continue-offline"><span data-i18n="age.continue"></span></button>
+  </div>
 </section>
 
 <section class="screen screen-title" data-screen="title">

@@ -5,7 +5,7 @@
  * The starter ships no audio files: SFX are synthesized and the music is a generative ambient
  * pad. To use recorded assets, `load(url)` an AudioBuffer and `playBuffer()` it on either bus.
  */
-export type Sfx = 'pickup' | 'jump' | 'land' | 'hurt' | 'ui' | 'win' | 'lose' | 'dash'
+export type Sfx = 'pickup' | 'jump' | 'land' | 'hurt' | 'ui' | 'win' | 'lose' | 'dash' | 'chime'
 
 export class Audio {
   readonly ctx: AudioContext
@@ -14,6 +14,7 @@ export class Audio {
   private sfx: GainNode
   private musicTimer = 0
   private musicOn = false
+  private pendingChime = false
   private buffers = new Map<string, AudioBuffer>()
 
   constructor() {
@@ -27,7 +28,15 @@ export class Audio {
   }
 
   unlock(): void {
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().then(() => this.flushPendingChime()).catch(() => undefined)
+    } else this.flushPendingChime()
+  }
+
+  private flushPendingChime(): void {
+    if (!this.pendingChime || this.ctx.state !== 'running') return
+    this.pendingChime = false
+    this.play('chime')
   }
 
   /** Volumes in 0..1. */
@@ -56,7 +65,10 @@ export class Audio {
   }
 
   play(name: Sfx): void {
-    if (this.ctx.state !== 'running') return
+    if (this.ctx.state !== 'running') {
+      if (name === 'chime') this.pendingChime = true
+      return
+    }
     const t = this.ctx.currentTime
     const tone = (freq: number, end: number, dur: number, type: OscillatorType, vol: number, delay = 0) => {
       const o = this.ctx.createOscillator()
@@ -80,6 +92,7 @@ export class Audio {
       case 'dash': tone(500, 180, 0.18, 'sawtooth', 0.1); break
       case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(f, f * 1.01, 0.3, 'triangle', 0.25, i * 0.11)); break
       case 'lose': [392, 330, 262].forEach((f, i) => tone(f, f * 0.98, 0.38, 'sine', 0.25, i * 0.16)); break
+      case 'chime': [523.25, 659.25, 783.99].forEach((f, i) => tone(f, f * 1.002, 0.32, 'sine', 0.09, i * 0.09)); break
     }
   }
 
