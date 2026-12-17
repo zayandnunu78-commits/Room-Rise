@@ -1,6 +1,6 @@
 # RoomRise for iOS
 
-This starter iOS host packages the existing offline Three.js/Rapier game inside a native SwiftUI app using `WKWebView`. It reuses the current touch controls and local browser save; it does not add accounts, chat, network services, or a backend. iPhone and iPad orientations are enabled. The wrapper is an initial device target and has not yet been compiled or tested on an Apple device.
+This iOS host packages the offline Room Rise web client inside a native SwiftUI app using `WKWebView`. It includes the Step 1 device boot and the Step 2 landscape main menu with a live Three.js mascot and local-only profiles. It does not add online accounts, chat, network services, or a backend. The native target is restricted to landscape. The wrapper is an initial device target and has not yet been compiled or tested on an Apple device.
 
 ## Requirements
 
@@ -38,4 +38,4 @@ xcodebuild -project ios/RoomRise.xcodeproj \
 
 A signed IPA requires a valid Apple development or distribution certificate and matching provisioning profile/team. In Xcode, select a real iOS device as the destination, set the signing Team, then choose **Product → Archive**. In Organizer, select the archive and use **Distribute App** to export a development or Ad Hoc IPA suitable for the intended devices. App Store distribution uses its own signing and App Store Connect workflow.
 
-This Linux sandbox can prepare and validate the web bundle and source files, but it cannot run Xcode, sign an iOS app, or produce an IPA. No signing credentials are included in the repository. Test WebGL, local-file module/WASM loading, touch input, audio activation, persistence, and background/foreground behavior on an actual iPhone before treating the wrapper as ready for distribution.
+This Linux sandbox can prepare and validate the web bundle and source files, but it cannot run Xcode, sign an iOS app, or produce an IPA. No signing credentials are included in the repository. Test WebGL avatar rendering, safe-area spacing around the notch and home bar, touch and gamepad menu input, audio activation, local profile/PIN persistence, and background/foreground behavior on an actual iPhone before treating the wrapper as ready for distribution.

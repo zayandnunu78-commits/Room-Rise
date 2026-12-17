@@ -91,6 +91,15 @@ describe('menu input', () => {
     expect(input.consume('confirm')).toBe(false)
   })
 
+  it('leaves arrows, Space, and Enter to focused text fields', () => {
+    const field = { tagName: 'INPUT', isContentEditable: false }
+    for (const code of ['ArrowDown', 'Space', 'Enter']) emit('keydown', { code, repeat: false, target: field, preventDefault: vi.fn() })
+    input.update()
+    expect(input.move).toEqual({ x: 0, y: 0 })
+    expect(input.consume('confirm')).toBe(false)
+    expect(input.consume('back')).toBe(false)
+  })
+
   it('does not expose old gameplay look, movement-action, or touch-control APIs', () => {
     expect(input).not.toHaveProperty('takeLook')
     expect(input).not.toHaveProperty('held')

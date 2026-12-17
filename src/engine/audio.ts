@@ -1,4 +1,5 @@
 export type Sfx = 'ui' | 'chime'
+export type UiSound = 'click' | 'whoosh' | 'back'
 export type AudioBus = 'music' | 'sfx'
 
 /** Small browser audio mixer. User-provided menu tracks can be loaded locally via playMusic(). */
@@ -59,8 +60,53 @@ export class Audio {
   }
 
   stopMusic(): void {
-    this.musicSource?.stop()
+    try { this.musicSource?.stop() } catch { /* Already stopped or never started. */ }
     this.musicSource = undefined
+  }
+
+  /** Short synthesized interface feedback; no UI sound files are shipped. */
+  playUi(kind: UiSound): void {
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume().then(() => this.playUi(kind)).catch(() => undefined)
+      return
+    }
+    const now = this.ctx.currentTime
+    if (kind === 'click') {
+      const oscillator = this.ctx.createOscillator()
+      const gain = this.ctx.createGain()
+      oscillator.type = 'triangle'
+      oscillator.frequency.setValueAtTime(880, now)
+      oscillator.frequency.exponentialRampToValueAtTime(560, now + 0.05)
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.exponentialRampToValueAtTime(0.055, now + 0.008)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075)
+      oscillator.connect(gain).connect(this.sfx)
+      oscillator.start(now)
+      oscillator.stop(now + 0.1)
+      return
+    }
+
+    const duration = kind === 'back' ? 0.22 : 0.3
+    const frames = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
+    const noise = this.ctx.createBuffer(1, frames, this.ctx.sampleRate)
+    const data = noise.getChannelData(0)
+    for (let i = 0; i < frames; i += 1) data[i] = Math.random() * 2 - 1
+    const source = this.ctx.createBufferSource()
+    source.buffer = noise
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.Q.value = 0.9
+    const from = kind === 'back' ? 1600 : 520
+    const to = kind === 'back' ? 420 : 2600
+    filter.frequency.setValueAtTime(from, now)
+    filter.frequency.exponentialRampToValueAtTime(to, now + duration)
+    const gain = this.ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.exponentialRampToValueAtTime(kind === 'back' ? 0.03 : 0.045, now + 0.035)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+    source.connect(filter).connect(gain).connect(this.sfx)
+    source.start(now)
+    source.stop(now + duration + 0.02)
   }
 
   play(name: Sfx): void {

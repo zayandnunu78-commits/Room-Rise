@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Room Rise",
   "short_name": "Room Rise",
-  "description": "Room Rise Step 1 device boot screen",
+  "description": "Room Rise Step 2 account and main menu",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
