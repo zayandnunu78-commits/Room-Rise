@@ -1,4 +1,5 @@
 import './styles/main.css'
+import { ProfileStore } from './engine/accounts'
 import { Audio } from './engine/audio'
 import { BootLoader } from './engine/boot-loader'
 import { I18n, resolveLocale } from './engine/i18n'
@@ -8,8 +9,15 @@ import { Ui } from './ui/ui'
 
 async function boot(): Promise<void> {
   const save = new SaveStore()
+  const profiles = new ProfileStore()
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input()
+  let audio: Audio | undefined
+  try {
+    audio = new Audio()
+  } catch (error) {
+    console.warn('Room Rise audio is unavailable:', error)
+  }
   let ui: Ui
   let loader: BootLoader
   let running = false
@@ -32,18 +40,21 @@ async function boot(): Promise<void> {
     }
   }
 
-  ui = new Ui(i18n, () => { void run() })
-  loader = new BootLoader(ui, () => new Audio())
+  ui = new Ui(i18n, { save, profiles, audio, onReplay: () => { void run() } })
+  loader = new BootLoader(ui, audio)
   void run()
 
-  const frame = () => {
+  let last = performance.now()
+  const frame = (now: number) => {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
+    last = now
     input.update()
-    if (ui.screen === 'complete' && input.consume('confirm')) ui.replay()
+    ui.update(input, dt)
     input.endFrame()
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save }
+  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles, audio }
 }
 
 boot().catch(error => {

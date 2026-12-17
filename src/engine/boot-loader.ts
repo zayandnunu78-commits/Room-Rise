@@ -76,7 +76,7 @@ function warmWebGL(): void {
 }
 
 export class BootLoader {
-  constructor(private readonly ui: Ui, private readonly audioFactory: () => Audio) {}
+  constructor(private readonly ui: Ui, private readonly audio?: Audio) {}
 
   async run(): Promise<void> {
     const ui = this.ui
@@ -104,17 +104,15 @@ export class BootLoader {
     await paintMilestone()
 
     // Milestone 3: initialize Web Audio and decode the optional local menu track if present.
-    let audio: Audio | undefined
-    try {
-      audio = this.audioFactory()
-      if (audio.ctx.state === 'suspended') void audio.ctx.resume().catch(() => undefined)
-    } catch {
-      audio = undefined
-    }
-    mark(ui, 67.5, 'boot.step.audio')
-    await paintMilestone()
+    const audio = this.audio
     if (audio) {
+      if (audio.ctx.state === 'suspended') void audio.ctx.resume().catch(() => undefined)
+      mark(ui, 67.5, 'boot.step.audio')
+      await paintMilestone()
       try { await audio.load('/audio/menu-theme.mp3') } catch { /* Optional track not added yet: finish this phase without sound. */ }
+    } else {
+      mark(ui, 67.5, 'boot.step.audio')
+      await paintMilestone()
     }
     mark(ui, 80, 'boot.step.track')
     await paintMilestone()

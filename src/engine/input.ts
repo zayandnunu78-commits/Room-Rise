@@ -24,13 +24,17 @@ export class Input {
       this.listeners.push(() => target.removeEventListener(type, listener))
     }
     on(window, 'keydown', ((event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      // Let text fields keep arrows, spaces, Enter and Escape for normal editing.
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      // Suppress the native button activation so a key press produces exactly one action.
+      if (event.code.startsWith('Arrow') || [...KEY_ACTIONS.confirm, ...KEY_ACTIONS.back].includes(event.code)) event.preventDefault()
       if (event.repeat) return
       this.keys.add(event.code)
       this.method = 'keyboard'
       for (const [action, codes] of Object.entries(KEY_ACTIONS) as [Action, string[]][]) {
         if (codes.includes(event.code)) this.pressed.add(action)
       }
-      if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault()
     }) as EventListener)
     on(window, 'keyup', ((event: KeyboardEvent) => { this.keys.delete(event.code) }) as EventListener)
     on(window, 'blur', (() => { this.keys.clear(); this.move.x = 0; this.move.y = 0 }) as EventListener)
