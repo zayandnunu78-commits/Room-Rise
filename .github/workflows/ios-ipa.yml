@@ -166,6 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 ios/verify-ipa.py RoomRise.ipa --bundle-id com.roomrise.prototype --version "$APP_VERSION" | tee verify.txt
+          # The bundled game must point at the live Fly.io realtime server.
+          SERVER_URL="wss://roomrise-server.fly.dev/ws"
+          CHECK_DIR="$RUNNER_TEMP/ipa-check"; rm -rf "$CHECK_DIR"; mkdir -p "$CHECK_DIR"
+          unzip -q RoomRise.ipa 'Payload/App.app/public/*' -d "$CHECK_DIR"
+          grep -rqF "$SERVER_URL" "$CHECK_DIR/Payload/App.app/public" || { echo "::error::IPA does not include the multiplayer server URL $SERVER_URL"; exit 1; }
+          echo "  server:     $SERVER_URL" | tee -a verify.txt
           unzip -l RoomRise.ipa | head -8
           shasum -a 256 RoomRise.ipa | tee -a verify.txt
           { echo '### RoomRise.ipa'; echo '```'; cat verify.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
