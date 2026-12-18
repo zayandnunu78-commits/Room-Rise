@@ -52,5 +52,18 @@
   "tier.13+": "13+ · Standard",
   "tier.desc.under-9": "Junior Safe Mode · planned",
   "tier.desc.9-12": "Youth Cross-Play + Quick-Chat/Emotes · planned",
-  "tier.desc.13+": "Standard Cross-Play · planned"
+  "tier.desc.13+": "Standard Cross-Play · planned",
+  "avatar.upload": "UPLOAD AVATAR MODEL (.GLB)",
+  "avatar.resetButton": "Use the Room Rise avatar",
+  "avatar.localOnly": "GLB only · max 15 MB · saved on this device for this profile",
+  "avatar.saved": "Custom avatar saved on this device.",
+  "avatar.reset": "Room Rise avatar restored.",
+  "avatar.sessionOnly": "Loaded for this session, but local model storage is unavailable.",
+  "avatar.error.profile": "Select a local profile before uploading a model.",
+  "avatar.error.format": "Choose a single-file .glb model. Convert .gltf, .fbx, or .obj to GLB first.",
+  "avatar.error.size": "The GLB model must be 15 MB or smaller.",
+  "avatar.error.invalid": "This file is not a valid glTF 2.0 binary model.",
+  "avatar.error.external": "The model must embed its resources; external files and URLs are blocked.",
+  "avatar.error.complexity": "This model is too complex for the lightweight mobile avatar preview.",
+  "avatar.error.load": "The avatar model could not be loaded or saved locally."
 }

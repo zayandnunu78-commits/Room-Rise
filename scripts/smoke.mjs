@@ -10,6 +10,21 @@ const guard = setTimeout(() => fail('timed out'), 90_000)
 function cleanup() { clearTimeout(guard); try { server.kill('SIGTERM') } catch {} }
 async function fail(message) { console.error(`smoke: FAIL — ${message}`); await browser?.close().catch(() => {}); cleanup(); process.exit(1) }
 async function waitForServer() { for (let i = 0; i < 80; i += 1) { try { if ((await fetch(url)).ok) return } catch {} await new Promise(resolve => setTimeout(resolve, 250)) } throw new Error('preview server did not start') }
+function testGlb() {
+  const json = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [-0.5, 0, 0], max: [0.5, 1.5, 0] }], bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 }], buffers: [{ byteLength: 36 }] }))
+  const jsonLength = Math.ceil(json.length / 4) * 4
+  const binary = new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0, 1.5, 0])
+  const totalLength = 12 + 8 + jsonLength + 8 + binary.byteLength
+  const buffer = new ArrayBuffer(totalLength)
+  const view = new DataView(buffer)
+  view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, totalLength, true)
+  view.setUint32(12, jsonLength, true); view.setUint32(16, 0x4e4f534a, true)
+  new Uint8Array(buffer, 20, json.length).set(json); new Uint8Array(buffer, 20 + json.length, jsonLength - json.length).fill(0x20)
+  const binaryOffset = 20 + jsonLength
+  view.setUint32(binaryOffset, binary.byteLength, true); view.setUint32(binaryOffset + 4, 0x004e4942, true)
+  new Uint8Array(buffer, binaryOffset + 8).set(new Uint8Array(binary.buffer))
+  return buffer
+}
 async function createPage(context, errors) {
   await context.addInitScript(() => {
     const values = []
@@ -71,6 +86,18 @@ try {
   if (JSON.stringify(stored.record).includes('1234')) throw new Error('PIN was stored as plaintext')
   if (stored.legacy !== null) throw new Error('profile flow wrote or changed legacy game3d.save')
 
+  await page.locator('[data-panel="main"] [data-action="upload-avatar"]').click()
+  await page.locator('#avatar-model').setInputFiles({ name: 'my-roomrise-avatar.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from(testGlb()) })
+  await page.waitForFunction(() => document.querySelector('[data-role="avatar-upload-status"]')?.textContent?.includes('saved on this device'))
+  const modelSize = await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('roomrise.avatar-models.v1', 1)
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => { const request = open.result.transaction('models').objectStore('models').get(JSON.parse(localStorage.getItem('roomrise.local-profiles.v1')).activeId); request.onsuccess = () => resolve(request.result?.byteLength ?? 0); request.onerror = () => reject(request.error) }
+  }))
+  if (!modelSize) throw new Error('custom avatar GLB was not saved per profile')
+  await page.locator('[data-panel="main"] [data-action="reset-avatar"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-role="avatar-upload-status"]')?.textContent?.includes('restored'))
+
   await page.locator('[data-panel="main"].is-active [data-action="switch"]').click()
   await page.locator('[data-panel="switch"].is-active .profile-tile').click()
   await page.locator('#unlock-pin').fill('0000')
@@ -84,7 +111,7 @@ try {
   const lobbyNote = await page.locator('[data-panel="lobby"].is-active').innerText()
   if (!lobbyNote.includes('Lobby Ready') || !lobbyNote.includes('No lobby')) throw new Error(`Step 3 modal is not truthful: ${lobbyNote}`)
   await page.locator('[data-panel="lobby"] [data-action="dismiss"]').last().click()
-  console.log('smoke: local account storage, tier label, salted PIN gate, switch/play, and offline modal ok')
+  console.log('smoke: local account storage, GLB upload/reset, salted PIN gate, switch/play, and offline modal ok')
   await desktop.close()
 
   const mobile = await browser.newContext({ viewport: { width: 844, height: 390 }, locale: 'zh-CN' })

@@ -2,6 +2,7 @@ import type { Audio } from '../engine/audio'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
+import { AvatarModelStore } from '../engine/avatar-models'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
 type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
@@ -18,12 +19,14 @@ export class Ui {
   private focusAt = 0
   private lastDirectionAt = 0
   private readonly root: HTMLElement
+  private readonly avatarModels = new AvatarModelStore()
 
   constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
     this.root.addEventListener('click', event => { void this.onClick(event) })
     this.root.addEventListener('input', event => this.onInput(event))
+    this.root.addEventListener('change', event => { void this.onChange(event) })
     this.i18n.onChange(() => this.translate())
     const logo = this.root.querySelector<HTMLImageElement>('.boot-logo')!
     logo.addEventListener('error', () => { if (!logo.dataset.fallbackApplied) { logo.dataset.fallbackApplied = 'true'; logo.src = '/images/room-rise-logo-fallback.svg' } })
@@ -46,6 +49,7 @@ export class Ui {
     this.root.dataset.activeScreen = 'menu'
     this.refreshProfile()
     this.avatar ??= new Avatar(this.root.querySelector<HTMLElement>('#avatar-host')!)
+    void this.loadActiveAvatar()
     this.setPanel(this.profiles.active ? 'main' : 'create')
   }
 
@@ -121,6 +125,8 @@ export class Ui {
     else if (action === 'random') this.root.querySelector<HTMLInputElement>('#username')!.value = `@${randomUsername()}`
     else if (action === 'tier') this.selectTier(button.dataset.tier as AgeTier)
     else if (action === 'save-profile') await this.saveProfile()
+    else if (action === 'upload-avatar') this.root.querySelector<HTMLInputElement>('#avatar-model')!.click()
+    else if (action === 'reset-avatar') await this.resetAvatar()
     else if (action === 'select-profile') await this.selectProfile(button.dataset.id ?? '')
     else if (action === 'pin-continue') await this.activatePendingProfile()
     else if (action === 'dismiss') this.setPanel('main')
@@ -134,6 +140,61 @@ export class Ui {
       const pin = this.root.querySelector<HTMLInputElement>('#new-pin')!
       pin.required = input.checked
       if (!input.checked) pin.value = ''
+    }
+  }
+
+  private async onChange(event: Event): Promise<void> {
+    const input = event.target
+    if (input instanceof HTMLInputElement && input.id === 'avatar-model' && input.files?.[0]) await this.saveAvatarFile(input, input.files[0])
+  }
+
+  private async saveAvatarFile(input: HTMLInputElement, file: File): Promise<void> {
+    const profileId = this.profiles.activeId
+    const status = this.root.querySelector<HTMLElement>('[data-role="avatar-upload-status"]')!
+    input.value = ''
+    if (!profileId || !this.avatar) { status.textContent = this.i18n.t('avatar.error.profile'); return }
+    try {
+      const buffer = await file.arrayBuffer()
+      await this.avatar.setCustomModel(buffer, file.name)
+      try {
+        await this.avatarModels.save(profileId, file.name, buffer)
+        status.textContent = this.i18n.t('avatar.saved')
+      } catch {
+        status.textContent = this.i18n.t('avatar.sessionOnly')
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'invalid'
+      const key = ['format', 'size', 'invalid', 'external', 'complexity'].includes(reason) ? `avatar.error.${reason}` : 'avatar.error.load'
+      status.textContent = this.i18n.t(key)
+    }
+  }
+
+  private async resetAvatar(): Promise<void> {
+    const profileId = this.profiles.activeId
+    const status = this.root.querySelector<HTMLElement>('[data-role="avatar-upload-status"]')!
+    if (!profileId || !this.avatar) { status.textContent = this.i18n.t('avatar.error.profile'); return }
+    this.avatar.clearCustomModel()
+    try {
+      await this.avatarModels.remove(profileId)
+      status.textContent = this.i18n.t('avatar.reset')
+    } catch {
+      status.textContent = this.i18n.t('avatar.sessionOnly')
+    }
+  }
+
+  private async loadActiveAvatar(): Promise<void> {
+    if (!this.avatar) return
+    this.avatar.clearCustomModel()
+    const profileId = this.profiles.activeId
+    const status = this.root.querySelector<HTMLElement>('[data-role="avatar-upload-status"]')
+    if (status) status.textContent = ''
+    if (!profileId) return
+    try {
+      const data = await this.avatarModels.get(profileId)
+      if (this.profiles.activeId !== profileId) return
+      if (data) await this.avatar.setCustomModel(data)
+    } catch {
+      if (this.profiles.activeId === profileId && status) status.textContent = this.i18n.t('avatar.error.load')
     }
   }
 
@@ -152,6 +213,7 @@ export class Ui {
       errorBox.textContent = saved.persisted ? '' : this.i18n.t('profile.storage.warning')
       this.avatar?.setUsername(saved.profile.username)
       this.refreshProfile()
+      await this.loadActiveAvatar()
       this.setPanel('main')
     } catch (error) {
       errorBox.textContent = this.i18n.t(error instanceof Error && error.message === 'duplicate' ? 'profile.error.duplicate' : 'profile.error.storage')
@@ -168,6 +230,7 @@ export class Ui {
       this.setPanel('pin')
     } else if (await this.profiles.activate(id)) {
       this.refreshProfile()
+      await this.loadActiveAvatar()
       this.setPanel('main')
     }
   }
@@ -179,6 +242,7 @@ export class Ui {
     if (!ok) { error.textContent = this.i18n.t('profile.error.pin'); return }
     error.textContent = ''
     this.refreshProfile()
+    await this.loadActiveAvatar()
     this.setPanel('main')
   }
 
@@ -283,6 +347,7 @@ export class Ui {
       <p class="local-label" data-i18n="profile.local"></p>
       <h1 class="active-name" data-role="active-name"></h1><span class="tier-pill" data-role="active-tier"></span>
       <p class="offline-note" data-role="offline-note"></p>
+      <div class="avatar-upload-controls"><input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden><button class="secondary-button avatar-upload-button" data-action="upload-avatar" type="button" data-i18n="avatar.upload"></button><button class="text-button avatar-reset-button" data-action="reset-avatar" type="button" data-i18n="avatar.resetButton"></button><p class="avatar-upload-status" data-role="avatar-upload-status" role="status" aria-live="polite"></p><small class="avatar-upload-note" data-i18n="avatar.localOnly"></small></div>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
       <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>

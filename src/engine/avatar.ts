@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
+import { validateGlbBuffer } from './avatar-models'
 
 export class Avatar {
   private readonly renderer: THREE.WebGLRenderer
@@ -11,6 +13,9 @@ export class Avatar {
   private readonly eyes: THREE.Mesh[] = []
   private readonly shirt: THREE.MeshStandardMaterial
   private readonly resizeObserver: ResizeObserver
+  private customRoot?: THREE.Group
+  private customMixer?: THREE.AnimationMixer
+  private customBaseY = 0
   private readonly started = performance.now()
   private raf = 0
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -54,6 +59,98 @@ export class Avatar {
     this.shirt.color.setHex(hoodieColors[Math.abs(hash) % hoodieColors.length])
   }
 
+  async setCustomModel(buffer: ArrayBuffer, fileName = 'avatar.glb'): Promise<void> {
+    const validationError = validateGlbBuffer(fileName, buffer)
+    if (validationError) throw new Error(validationError)
+    const loader = new GLTFLoader()
+    const gltf = await new Promise<GLTF>((resolve, reject) => loader.parse(buffer, '', resolve, reject))
+    let meshCount = 0
+    let vertexCount = 0
+    const textures = new Set<THREE.Texture>()
+    let oversizedTexture = false
+    gltf.scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return
+      meshCount++
+      const position = object.geometry.getAttribute('position')
+      vertexCount += position?.count ?? 0
+      const materials = Array.isArray(object.material) ? object.material : [object.material]
+      for (const material of materials) for (const value of Object.values(material)) {
+        if (!(value instanceof THREE.Texture)) continue
+        textures.add(value)
+        const image = value.image as { width?: number; height?: number } | undefined
+        if ((image?.width ?? 0) > 4096 || (image?.height ?? 0) > 4096) oversizedTexture = true
+      }
+    })
+    if (meshCount > 80 || vertexCount > 100_000 || textures.size > 24 || oversizedTexture) {
+      this.disposeGltf(gltf)
+      throw new Error('complexity')
+    }
+
+    const bounds = new THREE.Box3().setFromObject(gltf.scene)
+    const dimensions = bounds.getSize(new THREE.Vector3())
+    if (![dimensions.x, dimensions.y, dimensions.z].every(Number.isFinite) || dimensions.y < 0.001) {
+      this.disposeGltf(gltf)
+      throw new Error('invalid')
+    }
+    const wrapper = new THREE.Group()
+    wrapper.add(gltf.scene)
+    const scale = Math.min(2.45 / dimensions.y, dimensions.x > 0.001 ? 1.9 / dimensions.x : Infinity, dimensions.z > 0.001 ? 1.35 / dimensions.z : Infinity)
+    wrapper.scale.setScalar(scale)
+    wrapper.updateMatrixWorld(true)
+    const fitted = new THREE.Box3().setFromObject(wrapper)
+    const center = fitted.getCenter(new THREE.Vector3())
+    wrapper.position.set(-center.x, -fitted.min.y - 0.05, -center.z)
+
+    this.clearCustomModel()
+    this.customRoot = wrapper
+    this.customBaseY = wrapper.position.y
+    this.root.add(wrapper)
+    this.character.visible = false
+    if (gltf.animations.length) {
+      this.customMixer = new THREE.AnimationMixer(gltf.scene)
+      this.customMixer.clipAction(gltf.animations[0]).play()
+    }
+  }
+
+  clearCustomModel(): void {
+    if (!this.customRoot) return
+    this.customMixer?.stopAllAction()
+    this.customMixer = undefined
+    this.root.remove(this.customRoot)
+    this.customRoot.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose()
+        const materials = Array.isArray(object.material) ? object.material : [object.material]
+        for (const material of materials) {
+          if ('map' in material && material.map) material.map.dispose()
+          material.dispose()
+        }
+      }
+    })
+    this.customRoot = undefined
+    this.customBaseY = 0
+    this.character.visible = true
+  }
+
+  private disposeGltf(gltf: GLTF): void {
+    const geometries = new Set<THREE.BufferGeometry>()
+    const materials = new Set<THREE.Material>()
+    const textures = new Set<THREE.Texture>()
+    gltf.scene.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        geometries.add(object.geometry)
+        const entries = Array.isArray(object.material) ? object.material : [object.material]
+        for (const material of entries) {
+          materials.add(material)
+          for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value)
+        }
+      }
+    })
+    geometries.forEach(geometry => geometry.dispose())
+    textures.forEach(texture => texture.dispose())
+    materials.forEach(material => material.dispose())
+  }
+
   dispose(): void {
     cancelAnimationFrame(this.raf)
     document.removeEventListener('visibilitychange', this.onVisibility)
@@ -68,6 +165,7 @@ export class Avatar {
         }
       }
     })
+    this.clearCustomModel()
     this.renderer.dispose()
     this.renderer.domElement.remove()
   }
@@ -241,7 +339,9 @@ export class Avatar {
       })
       const blink = Math.sin(time * 0.43) > 0.993
       this.eyes.forEach(eye => { eye.scale.y = blink ? 0.12 : 1 })
+      this.customRoot?.position.set(this.customRoot.position.x, this.customBaseY + Math.sin(time * 1.25) * 0.025, this.customRoot.position.z)
     }
+    this.customMixer?.update(1 / 60)
     this.renderer.render(this.scene, this.camera)
     this.raf = requestAnimationFrame(this.frame)
   }

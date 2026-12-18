@@ -52,5 +52,18 @@
   "tier.13+": "13 岁以上 · Standard",
   "tier.desc.under-9": "Junior 安全模式 · 计划中",
   "tier.desc.9-12": "Youth 跨平台 + 快捷聊天/表情 · 计划中",
-  "tier.desc.13+": "Standard 跨平台 · 计划中"
+  "tier.desc.13+": "Standard 跨平台 · 计划中",
+  "avatar.upload": "上传头像模型（.GLB）",
+  "avatar.resetButton": "使用 Room Rise 默认头像",
+  "avatar.localOnly": "仅支持 GLB · 最大 15 MB · 按档案保存在此设备",
+  "avatar.saved": "自定义头像已保存在此设备。",
+  "avatar.reset": "已恢复 Room Rise 默认头像。",
+  "avatar.sessionOnly": "本次会话已加载，但本地模型存储不可用。",
+  "avatar.error.profile": "请先选择一个本地档案再上传模型。",
+  "avatar.error.format": "请选择单文件 .glb 模型。请先将 .gltf、.fbx 或 .obj 转换为 GLB。",
+  "avatar.error.size": "GLB 模型必须小于或等于 15 MB。",
+  "avatar.error.invalid": "文件不是有效的 glTF 2.0 二进制模型。",
+  "avatar.error.external": "模型必须内嵌资源；外部文件和网址会被阻止。",
+  "avatar.error.complexity": "模型过于复杂，不适合轻量移动端头像预览。",
+  "avatar.error.load": "无法加载头像模型或将其保存在本地。"
 }
