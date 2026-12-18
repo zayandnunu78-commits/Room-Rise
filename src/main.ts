@@ -3,26 +3,30 @@ import { Audio } from './engine/audio'
 import { BootLoader } from './engine/boot-loader'
 import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
+import { ProfileStore } from './engine/profiles'
 import { SaveStore } from './engine/save'
 import { Ui } from './ui/ui'
 
 async function boot(): Promise<void> {
   const save = new SaveStore()
+  const profiles = new ProfileStore()
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input()
   let ui: Ui
   let loader: BootLoader
+  let audio: Audio | undefined
   let running = false
 
-  // Browsers may deny this request; the iOS host also declares landscape-only support.
   const orientation = screen.orientation as unknown as { lock?: (value: 'landscape') => Promise<void> }
   void orientation.lock?.('landscape').catch(() => undefined)
+  const audioFactory = () => (audio ??= new Audio())
 
   const run = async () => {
     if (running) return
     running = true
     try {
       await loader.run()
+      ui.menuReady(loader.audio, loader.musicAvailable, save.data.muted)
     } catch (error) {
       console.error('Room Rise boot initialization failed:', error)
       ui.bootFailed(error instanceof Error ? error.message : String(error))
@@ -32,18 +36,22 @@ async function boot(): Promise<void> {
     }
   }
 
-  ui = new Ui(i18n, () => { void run() })
-  loader = new BootLoader(ui, () => new Audio())
+  ui = new Ui(i18n, profiles, () => { void run() })
+  loader = new BootLoader(ui, audioFactory)
   void run()
 
   const frame = () => {
     input.update()
-    if (ui.screen === 'complete' && input.consume('confirm')) ui.replay()
+    if (ui.screen === 'menu') {
+      ui.navigate(input.move.x, input.move.y)
+      if (input.consume('confirm')) ui.confirmFocused()
+      if (input.consume('back')) ui.goBack()
+    }
     input.endFrame()
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save }
+  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles }
 }
 
 boot().catch(error => {

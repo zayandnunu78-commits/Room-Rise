@@ -1,25 +1,32 @@
+import type { Audio } from '../engine/audio'
 import type { I18n } from '../engine/i18n'
+import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
+import { Avatar } from '../engine/avatar'
 
-export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders' | 'boot.step.complete'
+export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
+type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
 
 export class Ui {
-  screen: 'boot' | 'complete' = 'boot'
+  screen: 'boot' | 'menu' = 'boot'
+  private panel: Panel = 'main'
+  private createOrigin: 'main' | 'switch' = 'main'
+  private avatar?: Avatar
+  private audio?: Audio
+  private musicAvailable = false
+  private muted = false
+  private pendingProfileId = ''
+  private focusAt = 0
+  private lastDirectionAt = 0
   private readonly root: HTMLElement
-  private busy = false
 
-  constructor(private readonly i18n: I18n, private readonly onReplay: () => void) {
+  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
-    this.root.addEventListener('click', event => {
-      if ((event.target as HTMLElement).closest('[data-action="replay"]')) this.replay()
-    })
+    this.root.addEventListener('click', event => { void this.onClick(event) })
+    this.root.addEventListener('input', event => this.onInput(event))
     this.i18n.onChange(() => this.translate())
     const logo = this.root.querySelector<HTMLImageElement>('.boot-logo')!
-    logo.addEventListener('error', () => {
-      if (logo.dataset.fallbackApplied) return
-      logo.dataset.fallbackApplied = 'true'
-      logo.src = '/images/room-rise-logo-fallback.svg'
-    })
+    logo.addEventListener('error', () => { if (!logo.dataset.fallbackApplied) { logo.dataset.fallbackApplied = 'true'; logo.src = '/images/room-rise-logo-fallback.svg' } })
     this.translate()
   }
 
@@ -33,29 +40,28 @@ export class Ui {
   }
 
   complete(): void {
-    this.screen = 'complete'
-    const boot = this.root.querySelector<HTMLElement>('[data-screen="boot"]')!
-    const complete = this.root.querySelector<HTMLElement>('[data-screen="complete"]')!
-    boot.classList.remove('is-active')
-    complete.classList.add('is-active')
-    complete.setAttribute('aria-hidden', 'false')
-    boot.setAttribute('aria-hidden', 'true')
-    this.root.dataset.activeScreen = 'complete'
-    this.root.querySelector<HTMLButtonElement>('[data-action="replay"]')?.focus({ preventScroll: true })
+    this.screen = 'menu'
+    this.root.querySelector('[data-screen="boot"]')?.classList.remove('is-active')
+    this.root.querySelector('[data-screen="menu"]')?.classList.add('is-active')
+    this.root.dataset.activeScreen = 'menu'
+    this.refreshProfile()
+    this.avatar ??= new Avatar(this.root.querySelector<HTMLElement>('#avatar-host')!)
+    this.setPanel(this.profiles.active ? 'main' : 'create')
   }
 
   replay(): void {
-    if (this.screen !== 'complete' || this.busy) return
-    this.busy = true
+    if (this.screen !== 'menu') return
+    this.avatar?.dispose()
+    this.avatar = undefined
     this.screen = 'boot'
-    this.root.querySelector('[data-screen="complete"]')?.classList.remove('is-active')
+    this.root.querySelector('[data-screen="menu"]')?.classList.remove('is-active')
     this.root.querySelector('[data-screen="boot"]')?.classList.add('is-active')
     this.root.dataset.activeScreen = 'boot'
     this.setProgress(0, 'boot.step.dom')
     this.onReplay()
   }
 
-  replayFinished(): void { this.busy = false }
+  replayFinished(): void {}
 
   bootFailed(message: string): void {
     const status = this.root.querySelector<HTMLElement>('.boot-status')
@@ -63,36 +69,241 @@ export class Ui {
     this.root.querySelector('.boot-progress-track')?.classList.add('has-error')
   }
 
-  private translate(): void {
-    for (const element of this.root.querySelectorAll<HTMLElement>('[data-i18n]')) {
-      element.textContent = this.i18n.t(element.dataset.i18n!)
+  menuReady(audio: Audio | undefined, musicAvailable: boolean, muted: boolean): void {
+    this.audio = audio
+    this.musicAvailable = musicAvailable
+    this.muted = muted
+    this.updateMuteButton()
+    if (audio) audio.setVolumes(0.65, 0.8, muted)
+    if (audio && musicAvailable) void audio.playMusic('/audio/menu-theme.mp3').catch(() => { this.musicAvailable = false })
+  }
+
+  navigate(x: number, y: number): void {
+    const now = performance.now()
+    if ((!x && !y) || now - this.lastDirectionAt < 190) return
+    this.lastDirectionAt = now
+    const items = this.activePanel()?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    if (!items?.length) return
+    const current = Array.from(items).indexOf(document.activeElement as HTMLElement)
+    const step = x > 0 || y < 0 ? 1 : -1
+    this.focusAt = (current < 0 ? 0 : current + step + items.length) % items.length
+    items[this.focusAt].focus({ preventScroll: true })
+  }
+
+  confirmFocused(): void {
+    if (this.screen !== 'menu') return
+    const active = document.activeElement
+    if (active instanceof HTMLButtonElement) active.click()
+  }
+
+  goBack(): void {
+    if (this.screen !== 'menu') return
+    if (this.panel === 'lobby') this.setPanel('main')
+    else if (this.panel === 'pin') this.setPanel('switch')
+    else if (this.panel === 'create') this.setPanel(this.createOrigin)
+    else if (this.panel === 'switch') this.setPanel('main')
+  }
+
+  private async onClick(event: Event): Promise<void> {
+    const target = event.target as HTMLElement
+    const button = target.closest<HTMLElement>('[data-action]')
+    if (!button) return
+    this.audio?.unlock()
+    this.audio?.play(button.dataset.action === 'switch' || button.dataset.action === 'add' ? 'whoosh' : 'ui')
+    const action = button.dataset.action
+    if (action === 'mute') this.toggleMute()
+    else if (action === 'replay') this.replay()
+    else if (action === 'play') this.setPanel('lobby')
+    else if (action === 'switch') this.setPanel('switch')
+    else if (action === 'back') this.goBack()
+    else if (action === 'add') { this.createOrigin = 'switch'; this.resetForm(); this.setPanel('create') }
+    else if (action === 'create-first') { this.createOrigin = 'main'; this.resetForm(); this.setPanel('create') }
+    else if (action === 'random') this.root.querySelector<HTMLInputElement>('#username')!.value = `@${randomUsername()}`
+    else if (action === 'tier') this.selectTier(button.dataset.tier as AgeTier)
+    else if (action === 'save-profile') await this.saveProfile()
+    else if (action === 'select-profile') await this.selectProfile(button.dataset.id ?? '')
+    else if (action === 'pin-continue') await this.activatePendingProfile()
+    else if (action === 'dismiss') this.setPanel('main')
+  }
+
+  private onInput(event: Event): void {
+    const input = event.target as HTMLInputElement
+    if (input.id === 'use-pin') {
+      const pinField = this.root.querySelector<HTMLElement>('.pin-field')!
+      pinField.hidden = !input.checked
+      const pin = this.root.querySelector<HTMLInputElement>('#new-pin')!
+      pin.required = input.checked
+      if (!input.checked) pin.value = ''
     }
+  }
+
+  private async saveProfile(): Promise<void> {
+    const username = this.root.querySelector<HTMLInputElement>('#username')!.value
+    const tier = this.root.querySelector<HTMLElement>('.tier-choice[aria-pressed="true"]')?.dataset.tier as AgeTier | undefined
+    const usePin = this.root.querySelector<HTMLInputElement>('#use-pin')!.checked
+    const pin = this.root.querySelector<HTMLInputElement>('#new-pin')!.value
+    const error = usernameError(username)
+    const errorBox = this.root.querySelector<HTMLElement>('[data-role="form-error"]')!
+    if (error) { errorBox.textContent = this.i18n.t(`profile.error.${error}`); return }
+    if (!tier) { errorBox.textContent = this.i18n.t('profile.error.tier'); return }
+    if (usePin && !/^\d{4}$/.test(pin)) { errorBox.textContent = this.i18n.t('profile.error.pin'); return }
+    try {
+      const saved = await this.profiles.save(username, tier, usePin ? pin : undefined)
+      errorBox.textContent = saved.persisted ? '' : this.i18n.t('profile.storage.warning')
+      this.avatar?.setUsername(saved.profile.username)
+      this.refreshProfile()
+      this.setPanel('main')
+    } catch (error) {
+      errorBox.textContent = this.i18n.t(error instanceof Error && error.message === 'duplicate' ? 'profile.error.duplicate' : 'profile.error.storage')
+    }
+  }
+
+  private async selectProfile(id: string): Promise<void> {
+    const profile = this.profiles.profiles.find(item => item.id === id)
+    if (!profile) return
+    if (profile.pin) {
+      this.pendingProfileId = id
+      this.root.querySelector<HTMLElement>('[data-role="pin-name"]')!.textContent = `@${profile.username}`
+      this.root.querySelector<HTMLInputElement>('#unlock-pin')!.value = ''
+      this.setPanel('pin')
+    } else if (await this.profiles.activate(id)) {
+      this.refreshProfile()
+      this.setPanel('main')
+    }
+  }
+
+  private async activatePendingProfile(): Promise<void> {
+    const pin = this.root.querySelector<HTMLInputElement>('#unlock-pin')!.value
+    const ok = await this.profiles.activate(this.pendingProfileId, pin)
+    const error = this.root.querySelector<HTMLElement>('[data-role="pin-error"]')!
+    if (!ok) { error.textContent = this.i18n.t('profile.error.pin'); return }
+    error.textContent = ''
+    this.refreshProfile()
+    this.setPanel('main')
+  }
+
+  private selectTier(tier: AgeTier): void {
+    for (const button of this.root.querySelectorAll<HTMLElement>('.tier-choice')) button.setAttribute('aria-pressed', String(button.dataset.tier === tier))
+  }
+
+  private resetForm(): void {
+    const username = this.root.querySelector<HTMLInputElement>('#username')!
+    username.value = `@${randomUsername()}`
+    this.selectTier('under-9')
+    this.root.querySelector<HTMLInputElement>('#use-pin')!.checked = false
+    this.root.querySelector<HTMLElement>('.pin-field')!.hidden = true
+    this.root.querySelector<HTMLInputElement>('#new-pin')!.value = ''
+    this.root.querySelector<HTMLElement>('[data-role="form-error"]')!.textContent = ''
+  }
+
+  private refreshProfile(): void {
+    const profile = this.profiles.active
+    this.root.querySelector<HTMLElement>('[data-role="active-name"]')!.textContent = profile ? `@${profile.username}` : this.i18n.t('profile.noActive')
+    this.root.querySelector<HTMLElement>('[data-role="active-tier"]')!.textContent = profile ? this.i18n.t(`tier.${profile.tier}`) : this.i18n.t('profile.local')
+    this.root.querySelector<HTMLElement>('[data-role="offline-note"]')!.textContent = this.i18n.t('profile.offlineNote')
+    this.avatar?.setUsername(profile?.username ?? 'RoomRise')
+    const tiles = this.root.querySelector<HTMLElement>('[data-role="profile-list"]')!
+    tiles.replaceChildren()
+    if (!this.profiles.profiles.length) {
+      const empty = document.createElement('p')
+      empty.className = 'empty-profiles'
+      empty.textContent = this.i18n.t('profile.empty')
+      tiles.append(empty)
+    }
+    for (const item of this.profiles.profiles) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = `profile-tile${item.id === this.profiles.activeId ? ' is-current' : ''}`
+      button.dataset.action = 'select-profile'
+      button.dataset.id = item.id
+      const name = document.createElement('strong')
+      name.textContent = `@${item.username}`
+      const tier = document.createElement('span')
+      tier.textContent = this.i18n.t(`tier.${item.tier}`)
+      button.append(name, tier)
+      tiles.append(button)
+    }
+  }
+
+  private toggleMute(): void {
+    this.muted = !this.muted
+    this.audio?.setVolumes(0.65, 0.8, this.muted)
+    this.updateMuteButton()
+  }
+
+  private updateMuteButton(): void {
+    const button = this.root.querySelector<HTMLButtonElement>('[data-action="mute"]')
+    if (button) {
+      button.textContent = this.i18n.t(this.muted ? 'audio.unmute' : 'audio.mute')
+      button.title = this.musicAvailable ? '' : this.i18n.t('audio.noTrack')
+      button.setAttribute('aria-pressed', String(this.muted))
+    }
+  }
+
+  private setPanel(panel: Panel): void {
+    this.panel = panel
+    for (const element of this.root.querySelectorAll<HTMLElement>('[data-panel]')) {
+      const active = element.dataset.panel === panel
+      element.classList.toggle('is-active', active)
+      element.setAttribute('aria-hidden', String(!active))
+    }
+    this.root.dataset.activePanel = panel
+    this.root.querySelector<HTMLElement>(`[data-panel="${panel}"] button:not([disabled]), [data-panel="${panel}"] input:not([disabled])`)?.focus({ preventScroll: true })
+    this.refreshProfile()
+  }
+
+  private activePanel(): HTMLElement | null { return this.root.querySelector<HTMLElement>(`[data-panel="${this.panel}"]`) }
+
+  private translate(): void {
+    for (const element of this.root.querySelectorAll<HTMLElement>('[data-i18n]')) element.textContent = this.i18n.t(element.dataset.i18n!)
     document.title = this.i18n.t('game.title')
+    this.refreshProfile()
+    this.updateMuteButton()
   }
 
   private template(): string {
     return /* html */ `
 <section class="screen screen-boot is-active" data-screen="boot" aria-labelledby="boot-title">
   <div class="boot-wallpaper" aria-hidden="true"></div><div class="boot-vignette" aria-hidden="true"></div>
-  <main class="boot-layout">
-    <img class="boot-logo" src="/images/room-rise-logo.png" alt="Room Rise" fetchpriority="high" decoding="async">
+  <main class="boot-layout"><img class="boot-logo" src="/images/room-rise-logo.png" alt="Room Rise" fetchpriority="high" decoding="async">
     <h1 id="boot-title" class="visually-hidden" data-i18n="boot.title"></h1>
-    <div class="boot-progress-wrap">
-      <div class="boot-progress-track" role="progressbar" aria-label="Device initialization" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="boot-progress-fill"></span></div>
-      <div class="boot-progress-readout"><span class="boot-status" role="status" aria-live="polite"></span><strong class="boot-percent">0%</strong></div>
-    </div>
+    <div class="boot-progress-wrap"><div class="boot-progress-track" role="progressbar" aria-label="Device initialization" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="boot-progress-fill"></span></div>
+      <div class="boot-progress-readout"><span class="boot-status" role="status" aria-live="polite"></span><strong class="boot-percent">0%</strong></div></div>
     <small class="boot-copyright" data-i18n="startup.copyright"></small>
   </main>
 </section>
-<section class="screen screen-complete" data-screen="complete" aria-labelledby="complete-title" aria-hidden="true">
+<section class="screen screen-menu" data-screen="menu" aria-label="Room Rise main menu" aria-hidden="true">
   <div class="boot-wallpaper" aria-hidden="true"></div><div class="boot-vignette" aria-hidden="true"></div>
-  <main class="complete-card">
-    <img class="complete-icon" src="/images/room-rise-icon.png" alt="" decoding="async">
-    <p class="complete-kicker" data-i18n="boot.step.complete"></p>
-    <h1 id="complete-title" data-i18n="boot.complete.title"></h1>
-    <p class="complete-progress">100%</p>
-    <button class="replay-button" type="button" data-action="replay" data-i18n="boot.replay"></button>
-  </main>
+  <button class="mute-button" data-action="mute" type="button" aria-pressed="false" data-i18n="audio.mute"></button>
+  <main class="menu-layout"><section class="avatar-stage" aria-label="Avatar preview">
+    <div id="avatar-host" class="avatar-host"></div><p class="avatar-caption" data-i18n="menu.avatar"></p>
+  </section><section class="menu-panels" aria-live="polite">
+    <article class="menu-card panel is-active" data-panel="main" aria-hidden="false">
+      <img class="menu-logo" src="/images/room-rise-logo.png" alt="Room Rise">
+      <p class="local-label" data-i18n="profile.local"></p>
+      <h1 class="active-name" data-role="active-name"></h1><span class="tier-pill" data-role="active-tier"></span>
+      <p class="offline-note" data-role="offline-note"></p>
+      <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
+      <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
+      <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>
+      <small class="copyright" data-i18n="startup.copyright"></small>
+    </article>
+    <article class="menu-card panel" data-panel="switch" aria-hidden="true">
+      <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.switchTitle"></h2><button class="icon-button add-button" data-action="add" type="button" aria-label="Add account">+</button></header>
+      <div class="profile-list" data-role="profile-list"></div><p class="offline-note" data-i18n="profile.offlineNote"></p>
+    </article>
+    <article class="menu-card panel" data-panel="create" aria-hidden="true">
+      <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.createTitle"></h2><span class="header-spacer"></span></header>
+      <label class="field-label" for="username" data-i18n="profile.username"></label>
+      <div class="username-row"><input id="username" type="text" autocomplete="off" maxlength="17" autocapitalize="none" spellcheck="false" placeholder="@SizzlingMouse"><button class="icon-button random-button" data-action="random" type="button" aria-label="Generate random username">↻</button></div>
+      <label class="pin-toggle"><input id="use-pin" type="checkbox"><span data-i18n="profile.pinToggle"></span></label>
+      <label class="pin-field" hidden for="new-pin"><span data-i18n="profile.pinLabel"></span><input id="new-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}"></label>
+      <fieldset class="tier-field"><legend data-i18n="profile.tierTitle"></legend><button class="tier-choice" data-action="tier" data-tier="under-9" type="button" aria-pressed="true"><strong data-i18n="tier.under-9"></strong><span data-i18n="tier.desc.under-9"></span></button><button class="tier-choice" data-action="tier" data-tier="9-12" type="button" aria-pressed="false"><strong data-i18n="tier.9-12"></strong><span data-i18n="tier.desc.9-12"></span></button><button class="tier-choice" data-action="tier" data-tier="13+" type="button" aria-pressed="false"><strong data-i18n="tier.13+"></strong><span data-i18n="tier.desc.13+"></span></button></fieldset>
+      <p class="form-error" data-role="form-error" role="status"></p><button class="primary-button save-button" data-action="save-profile" type="button" data-i18n="profile.savePlay"></button><p class="offline-note" data-i18n="profile.localDisclaimer"></p>
+    </article>
+    <article class="menu-card panel small-panel" data-panel="pin" aria-hidden="true"><header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.pinTitle"></h2><span></span></header><p class="active-name" data-role="pin-name"></p><label class="field-label" for="unlock-pin" data-i18n="profile.pinLabel"></label><input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"><p class="form-error" data-role="pin-error" role="status"></p><button class="primary-button" data-action="pin-continue" type="button" data-i18n="profile.continue"></button></article>
+    <article class="menu-card panel small-panel" data-panel="lobby" aria-hidden="true"><button class="icon-button modal-close" data-action="dismiss" type="button" aria-label="Close">×</button><p class="local-label" data-i18n="menu.lobbyEyebrow"></p><h2 data-i18n="menu.lobbyTitle"></h2><p class="offline-note modal-note" data-i18n="menu.lobbyNote"></p><button class="primary-button" data-action="dismiss" type="button" data-i18n="menu.gotIt"></button></article>
+  </section></main>
 </section>`
   }
 }

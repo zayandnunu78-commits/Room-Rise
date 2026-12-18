@@ -76,6 +76,9 @@ function warmWebGL(): void {
 }
 
 export class BootLoader {
+  audio?: Audio
+  musicAvailable = false
+
   constructor(private readonly ui: Ui, private readonly audioFactory: () => Audio) {}
 
   async run(): Promise<void> {
@@ -107,6 +110,7 @@ export class BootLoader {
     let audio: Audio | undefined
     try {
       audio = this.audioFactory()
+      this.audio = audio
       if (audio.ctx.state === 'suspended') void audio.ctx.resume().catch(() => undefined)
     } catch {
       audio = undefined
@@ -114,7 +118,7 @@ export class BootLoader {
     mark(ui, 67.5, 'boot.step.audio')
     await paintMilestone()
     if (audio) {
-      try { await audio.load('/audio/menu-theme.mp3') } catch { /* Optional track not added yet: finish this phase without sound. */ }
+      try { await audio.load('/audio/menu-theme.mp3'); this.musicAvailable = true } catch { this.musicAvailable = false /* Optional track not added yet: finish this phase without sound. */ }
     }
     mark(ui, 80, 'boot.step.track')
     await paintMilestone()

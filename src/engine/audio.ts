@@ -1,4 +1,4 @@
-export type Sfx = 'ui' | 'chime'
+export type Sfx = 'ui' | 'chime' | 'whoosh'
 export type AudioBus = 'music' | 'sfx'
 
 /** Small browser audio mixer. User-provided menu tracks can be loaded locally via playMusic(). */
@@ -72,17 +72,19 @@ export class Audio {
     const tone = (frequency: number, duration: number, delay = 0) => {
       const oscillator = this.ctx.createOscillator()
       const gain = this.ctx.createGain()
-      oscillator.type = 'sine'
+      oscillator.type = name === 'whoosh' ? 'triangle' : 'sine'
       oscillator.frequency.setValueAtTime(frequency, now + delay)
+      if (name === 'whoosh') oscillator.frequency.exponentialRampToValueAtTime(Math.max(120, frequency * 0.58), now + delay + duration)
       gain.gain.setValueAtTime(0.0001, now + delay)
-      gain.gain.exponentialRampToValueAtTime(name === 'chime' ? 0.09 : 0.05, now + delay + 0.012)
+      gain.gain.exponentialRampToValueAtTime(name === 'chime' ? 0.09 : 0.045, now + delay + 0.012)
       gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration)
       oscillator.connect(gain).connect(this.sfx)
       oscillator.start(now + delay)
       oscillator.stop(now + delay + duration + 0.05)
     }
     if (name === 'chime') [523.25, 659.25, 783.99].forEach((frequency, index) => tone(frequency, 0.32, index * 0.09))
-    else tone(660, 0.06)
+    else if (name === 'whoosh') tone(720, 0.13)
+    else tone(780, 0.055)
   }
 
   private flushPendingChime(): void {

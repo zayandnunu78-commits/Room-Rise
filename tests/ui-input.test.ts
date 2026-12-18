@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Ui } from '../src/ui/ui'
 
-describe('Step 1 boot interface', () => {
-  it('contains only the boot screen and the Step 2 completion placeholder', () => {
+describe('Room Rise boot and menu interface', () => {
+  it('transitions from the real-progress boot screen into the local account menu', () => {
     const ui = Object.create(Ui.prototype) as Ui
     const template = (ui as unknown as { template(): string }).template()
     expect(template).toContain('data-screen="boot"')
-    expect(template).toContain('data-screen="complete"')
+    expect(template).toContain('data-screen="menu"')
     expect(template).toContain('/images/room-rise-logo.png')
-    expect(template).toContain('/images/room-rise-icon.png')
     expect(template).toContain('role="progressbar"')
-    expect(template).toContain('data-action="replay"')
-    expect(template).not.toContain('data-screen="age-gate"')
-    expect(template).not.toContain('data-screen="title"')
-    expect(template).not.toContain('data-screen="settings"')
+    expect(template).toContain('data-panel="switch"')
+    expect(template).toContain('data-panel="create"')
+    expect(template).toContain('data-action="mute"')
+    expect(template).toContain('data-action="save-profile"')
+    expect(template).toContain('data-action="play"')
+    expect(template).toContain('data-i18n="menu.lobbyTitle"')
+    expect(template).not.toContain('data-screen="complete"')
     expect(template).not.toContain('data-screen="hud"')
   })
 
@@ -32,11 +34,11 @@ describe('Step 1 boot interface', () => {
     expect(status.textContent).toBe('boot.step.audio')
   })
 
-  it('starts a replay only from the completed state', () => {
+  it('replays the actual boot after Step 2 is active', () => {
     const onReplay = vi.fn()
     const button = { classList: { add: vi.fn(), remove: vi.fn() }, setAttribute: vi.fn() }
-    const root = { querySelector: (selector: string) => selector === '[data-screen="complete"]' ? button : button, dataset: {} }
-    const ui = Object.assign(Object.create(Ui.prototype), { root, screen: 'complete', busy: false, onReplay, i18n: { t: (key: string) => key } }) as Ui
+    const root = { querySelector: () => button, dataset: {} }
+    const ui = Object.assign(Object.create(Ui.prototype), { root, screen: 'menu', onReplay }) as Ui
     vi.spyOn(ui, 'setProgress').mockImplementation(() => undefined)
     ui.replay()
     expect(onReplay).toHaveBeenCalledOnce()

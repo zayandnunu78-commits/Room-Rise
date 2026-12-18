@@ -1,21 +1,21 @@
 # Room Rise architecture
 
-## Active client — Step 1 boot loader
+## Active client — boot to local account menu
 
-The TypeScript/Vite client currently renders only a boot sequence and a Step 2 placeholder. `src/main.ts` mounts the UI and starts `BootLoader`; `src/engine/boot-loader.ts` advances progress when device work finishes: document/font readiness, image decode and cached canvas tile, optional audio initialization/decode, then actual WebGL context and base shader compile/link. The visual bar interpolates between those task milestones. It has no elapsed-time progression. If WebGL fails, the client shows an incomplete/error status instead of claiming a successful 100% warmup.
+The TypeScript/Vite client retains the device-driven landscape boot sequence. `src/main.ts` mounts `Ui`, `ProfileStore`, shared `Audio`, `Input`, and `BootLoader`. Boot progress reflects fonts, supplied brand artwork and cached tile, Web Audio plus the optional local music file, and a real WebGL context with shader compile/link. At 100%, `Ui.complete()` fades directly into the Step 2 menu; it no longer stops at a completion placeholder. The original artwork, black/rainbow wallpaper, safe-area rules, native landscape declarations, and server/iOS/Xbox scaffolding remain intact.
 
-`src/ui/ui.ts` contains the loader and “Boot Complete (100%) — Ready for Step 2 (Account & Main Menu)” state with Replay Boot only. The owner's supplied icon and logo live under `public/images/`; the tile is derived from the icon and a fallback SVG exists for the logo. The bar is implemented in CSS and tracks the accessible progress value. The optional local music URL is `public/audio/menu-theme.mp3`; no track is present, and missing/undecodable audio is skipped without blocking startup.
+`src/ui/ui.ts` owns the account/play card, switcher, create form, optional PIN prompt, and Step 3 placeholder modal. `src/engine/profiles.ts` stores profiles in `roomrise.local-profiles.v1`, separate from the unchanged `game3d.save` record. Handles are normalized and checked against a small local profanity list. An optional PIN is salted and PBKDF2-hashed in the browser; it is a convenience gate, not account security. Age tiers are editable local labels and are not age verification.
 
-A PWA manifest requests landscape orientation. JavaScript orientation locking is best-effort because browsers can reject it outside supported contexts. The iOS plist and Xbox UWP host set native landscape preferences. The shell uses safe-area-aware spacing and landscape-first responsive sizing.
+`src/engine/avatar.ts` creates a lightweight Three.js character from simple geometry and a generated visor texture. It animates breathing, blinking, and floating hands and changes shirt accent color for the active profile. The renderer uses a capped pixel ratio, observes its host size, pauses while the document is hidden, and disposes its geometry/materials on teardown. It is a local visual preview, not a networked player or gameplay character.
 
-## Deferred product systems
+`src/engine/input.ts` maps keyboard arrows and the Xbox D-pad/left stick to focus movement, A to select, and B to back; normal DOM buttons retain touch support. UI click and whoosh cues are synthesized through the existing Web Audio mixer. `public/audio/menu-theme.mp3` is optional and currently absent; the menu does not claim to play music unless boot actually decoded it. English and Simplified Chinese UI keys are kept in parity.
 
-Age selection, accounts, main menu, settings, avatar, multiplayer, lobbies, and new gameplay are intentionally not in this Step 1 client. The planned age tiers remain product design requirements, not live proof or authentication. Future age claims must come from a trusted issuer and be enforced server-side.
+## Product boundaries and preserved infrastructure
 
-## Preserved platform/server scaffolding
+All profiles and selected tiers are stored only on the current device. Under-9 Junior Safe Mode, 9–12 Youth Cross-Play + Quick-Chat/Emotes, and 13+ Standard Cross-Play are descriptions of intended tiers, not proof or official ratings. The Step 3 modal explicitly states that no lobby, online play, chat, matchmaking, or cross-play is connected. The app does not create fake remote users.
 
-`server/` remains a separate Node.js WebSocket prototype; the prior Worker/server files remain untouched where available. `ios/` retains its SwiftUI/WKWebView wrapper and IPA workflow. `xbox/` retains the UWP C#/WebView2 host, Xbox/Universal target declarations, package scripts, and GitHub workflow. This boot reset does not delete those projects or create sideloadable signed binaries.
+`server/`, `worker/`, `ios/`, and `xbox/` remain separate preserved scaffolding. No GDK/Partner Center workflow is used. A web build or local profile does not produce a signed IPA/MSIX or deploy a multiplayer service.
 
-## Validation limits
+## Validation
 
-`pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm smoke` validate the local web app and production browser behavior. They do not produce a signed iOS IPA or Xbox MSIX, validate physical-device orientation behavior, deploy the multiplayer service, configure age verification, or make accounts/cross-play live.
+`pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm smoke` validate the browser client and production interactions. They do not verify physical-device orientation, secure account authentication, age verification, online services, or native package production.

@@ -1,20 +1,22 @@
 # Room Rise requirements
 
-## Step 1 — Clean reset and real-progress boot screen
+## Step 1 — Real-progress boot screen (preserved)
 
-- Render only the boot/loading screen and the completion placeholder. Defer account selection, age gate, main menu, settings, avatar, lobby, and gameplay until the owner directs Step 2.
-- Use the owner's rainbow visor file at `public/images/room-rise-icon.png` as the tiled, diagonally scrolling wallpaper and launcher icon artwork. Use the supplied ROOM RISE wordmark at `public/images/room-rise-logo.png` as the boot centerpiece, with an SVG fallback.
-- Build the progress bar as interface code, not as an image. Display the exact live percentage and current stage; interpolate only the visual fill, not a timer.
-- Progress stages must reflect completed local tasks: DOM hydration/fonts (0–25%), logo and icon preload plus cached tiled pattern (25–55%), Web Audio initialization and optional menu-theme buffer (55–80%), and WebGL context plus real base shader compilation/link (80–100%). If `public/audio/menu-theme.mp3` has not been added, skip the track load and reach the audio milestone honestly. Never claim a shader warmup completed if it failed.
-- When initialization succeeds, transition to “Boot Complete (100%) — Ready for Step 2 (Account & Main Menu)” and provide a Replay Boot control. Replay must rerun the same task sequence from 0%.
-- Present a landscape-first/fullscreen layout with safe-area padding. Request landscape orientation in supported PWA/mobile contexts; restrict native iOS declarations and the Xbox host to landscape. A browser may deny JavaScript orientation-lock requests unless the user installed/launched fullscreen.
-- Do not ship gameplay, create fake progress with a hardcoded timer, or fake account, age verification, online, or audio capabilities.
+- Keep the landscape-first, fullscreen boot sequence for iOS, Android, and Xbox. Use the supplied `public/images/room-rise-icon.png` as the tiled, diagonally scrolling rainbow-visor wallpaper and `public/images/room-rise-logo.png` as the supplied ROOM RISE wordmark, with the SVG fallback.
+- The progress bar is interface code and reports device work—not elapsed time: DOM/fonts (0–25%), artwork and cached tile (25–55%), Web Audio plus optional local menu track (55–80%), then a real WebGL context and compiled/linked base shaders (80–100%). Never claim an absent track is playing or a failed renderer warmed up.
+- At successful 100%, fade directly into Step 2. Do not stop at the former completion placeholder. Preserve safe-area spacing, best-effort browser orientation lock, and native landscape declarations.
 
-## Preserved product and infrastructure requirements
+## Step 2 — Landscape menu and local profiles
 
-- Room Rise is an original cross-platform social-play-inspired project, not a Rec Room modification. Future age tiers remain planned product experiences: Under 9 Junior/offline-safe, 9–12 Youth, and 13+ Standard. They are not official ratings; they are deferred from this boot-only step.
-- Under-9 is offline/solo-safe with no open online chat. Youth rooms must be isolated from Standard and use approved quick-chat and emotes only, with no free-text chat. Standard rooms must be isolated from Youth and may use moderated text, quick-chat, and emotes. Server-side age claims require a trusted issuer; never treat a client-selected value as proof.
-- Do not collect birth date or other personal information in the boot shell. Do not add fake remote players or present planned online services as active.
-- Preserve the `game3d.save` local-storage format and existing local data. This reset must not clear browser storage.
-- Preserve the Node server, Worker/server scaffold, iOS host/build workflow, Xbox UWP/packaging project, and their existing workflows. Do not use GDK/Partner Center.
-- A Rec Room playtrack has not been included. The code may skip an absent `public/audio/menu-theme.mp3`; do not substitute or claim playback.
+- Preserve the same pitch-black `#050508` background, faint diagonal rainbow-visor wallpaper, supplied logo, and © 2026 Room Rise mark. Use a responsive landscape split layout: lightweight code-built Three.js avatar on the left; a rounded dark-frosted account/play card on the right.
+- Animate the avatar with gentle breathing, occasional blinking/happy expression, lightly floating hands, and a rainbow visor emblem on its shirt. It is a visual preview only, not gameplay or networked presence. Keep rendering lightweight and pause it when the menu is hidden or the document is suspended.
+- The main card shows the current local `@Username`, the selected age-tier pill, PLAY, and SWITCH ACCOUNT. PLAY opens “Lobby Ready — Step 3 Coming Soon” with an explicit note that no lobby or online service is connected.
+- SWITCH ACCOUNT slides to saved local profile tiles with back and add-account controls. Create Account provides a `@Username` field, random-name helper, basic profanity filter, optional four-digit local PIN, and the three age-tier choices with their planned descriptions. SAVE & PLAY stores and activates the profile; changing profiles updates the avatar preview.
+- Store profiles under a separate versioned localStorage key. Never change, clear, or repurpose the legacy `game3d.save` record. Store a salted PIN verifier rather than the PIN itself; a PIN is local convenience only, not secure authentication.
+- Support touch and Xbox D-pad/left-stick focus movement, A to select, B to go back, visible focus styling, safe-area padding, and concise click/whoosh feedback. Provide a top-left mute/unmute control and loop `public/audio/menu-theme.mp3` only if that local file exists. The file is currently absent, so do not claim music playback.
+
+## Product and service truthfulness
+
+- Room Rise is an original social-play-inspired project, not a Rec Room modification. All Step 2 profiles and age selections are local and editable. Under-9 Junior Safe Mode, 9–12 Youth Cross-Play + Quick-Chat/Emotes, and 13+ Standard Cross-Play are displayed as planned product tiers; the selected tier is not age proof or an official rating.
+- This step has no live login, age verification, matchmaking, server connection, cross-play, voice/text chat, quick-chat, or online lobby. Do not invent other players or imply any of these services are active. The account UI must clearly label profiles as local/offline.
+- Preserve the Node server, Cloudflare Worker/server scaffold, iOS host/build workflow, Xbox UWP/packaging project, and their existing workflows. Do not use GDK/Partner Center. Do not claim an iOS IPA or Xbox package was produced unless a corresponding workflow actually produces and verifies it.

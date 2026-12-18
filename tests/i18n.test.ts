@@ -12,25 +12,22 @@ describe('i18n', () => {
     expect(detectLocale([])).toBe('en')
     expect(detectLocale(undefined)).toBe('en')
   })
-
   it('lets a saved choice win over detection', () => {
     expect(resolveLocale('en', ['zh-CN'])).toBe('en')
     expect(resolveLocale('zh-CN', ['en-US'])).toBe('zh-CN')
     expect(resolveLocale('', ['zh-CN'])).toBe('zh-CN')
   })
-
   it('has the same keys and placeholders in every language', () => {
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
     const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort()
     for (const [key, value] of Object.entries(en)) expect(vars((zh as Record<string, string>)[key]), key).toEqual(vars(value))
   })
-
-  it('keeps cross-play branding exact and describes all planned tiers without claiming live services', () => {
-    expect(en['startup.badge']).toBe('CROSS-PLAY REVIVAL • XBOX • iOS • ANDROID')
-    expect(en['age.tierJunior']).toMatch(/UNDER 9.*OFFLINE-SAFE/)
-    expect(en['age.tierYouth']).toMatch(/9–12.*QUICK-CHAT.*EMOTES/)
-    expect(en['age.tierStandard']).toMatch(/13\+.*STANDARD/)
-    expect(en['age.note']).toMatch(/not official age ratings.*not connected yet/)
-    expect(en['startup.status.ready']).toMatch(/next step is yours/i)
+  it('labels age tiers as local choices and avoids claiming connected services', () => {
+    expect(en['profile.local']).toMatch(/LOCAL PROFILE.*OFFLINE/)
+    expect(en['tier.under-9']).toContain('Under-9')
+    expect(en['tier.9-12']).toContain('9–12')
+    expect(en['tier.13+']).toContain('13+')
+    expect(en['profile.localDisclaimer']).toMatch(/not age verification.*not active/i)
+    expect(en['menu.lobbyNote']).toMatch(/No lobby.*connected/i)
   })
 })
