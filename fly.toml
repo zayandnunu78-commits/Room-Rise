@@ -1,21 +1,32 @@
-# fly.toml app configuration file generated for room-rise on 2026-12-16T05:53:27Z
-#
-# See https://docs.fly.io/reference/configuration for information about how to use this file.
-#
-
-app = 'room-rise'
-primary_region = 'iad'
+# Fly.io config for the RoomRise realtime WebSocket server.
+# Change `app` if the name is already taken on Fly.io, then update your game's wss:// URL to match.
+app = "roomrise-server"
+primary_region = "dfw"
 
 [build]
+  dockerfile = "Dockerfile.fly"
+
+[env]
+  PORT = "8080"
+  HOST = "0.0.0.0"
+  WS_PATH = "/ws"
+  MAX_PLAYERS_PER_ROOM = "16"
+  # ALLOWED_ORIGINS = "https://your-game-domain.example"
+
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = 'stop'
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
-  processes = ['app']
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
 
 [[vm]]
-  memory = '256mb'
-  cpu_kind = 'shared'
-  cpus = 1
+  size = "shared-cpu-1x"
+  memory = "256mb"
