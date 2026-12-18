@@ -43,8 +43,8 @@ function normalizedOutfit(value) {
   }
 }
 
-function snapshot(room) {
-  return [...room.players.values()].map(player => ({
+function publicPlayer(player) {
+  return {
     id: player.id,
     username: player.username,
     ageTier: player.ageTier,
@@ -52,7 +52,11 @@ function snapshot(room) {
     rotation: player.rotation,
     outfit: player.outfit,
     revision: player.revision,
-  }))
+  }
+}
+
+function snapshot(room) {
+  return [...room.players.values()].map(publicPlayer)
 }
 
 function broadcast(room, type, payload, exceptId = undefined) {
@@ -208,7 +212,7 @@ wss.on('connection', ws => {
       ws.room = room
       ws.playerId = id
       send(ws, 'room.joined', { roomCode: room.code, playerId: id, players: snapshot(room) })
-      broadcast(room, 'player.joined', { player }, id)
+      broadcast(room, 'player.joined', { player: publicPlayer(player) }, id)
       return
     }
 

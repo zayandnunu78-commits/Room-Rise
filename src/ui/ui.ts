@@ -3,6 +3,7 @@ import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
 import { AvatarModelStore } from '../engine/avatar-models'
+import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, type EmoteId, type NetEvent, type QuickChatId } from '../engine/net'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
 type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
@@ -20,6 +21,8 @@ export class Ui {
   private lastDirectionAt = 0
   private readonly root: HTMLElement
   private readonly avatarModels = new AvatarModelStore()
+  private readonly net = new RoomClient()
+  private lobbyMessage = ''
 
   constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
@@ -28,6 +31,10 @@ export class Ui {
     this.root.addEventListener('input', event => this.onInput(event))
     this.root.addEventListener('change', event => { void this.onChange(event) })
     this.i18n.onChange(() => this.translate())
+    this.net.on(event => this.onNet(event))
+    this.root.addEventListener('keydown', event => {
+      if ((event as KeyboardEvent).key === 'Enter' && (event.target as HTMLElement).id === 'room-code') { event.preventDefault(); this.joinRoom() }
+    })
     const logo = this.root.querySelector<HTMLImageElement>('.boot-logo')!
     logo.addEventListener('error', () => { if (!logo.dataset.fallbackApplied) { logo.dataset.fallbackApplied = 'true'; logo.src = '/images/room-rise-logo-fallback.svg' } })
     this.translate()
@@ -86,9 +93,10 @@ export class Ui {
     const now = performance.now()
     if ((!x && !y) || now - this.lastDirectionAt < 190) return
     this.lastDirectionAt = now
-    const items = this.activePanel()?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
-    if (!items?.length) return
-    const current = Array.from(items).indexOf(document.activeElement as HTMLElement)
+    const all = this.activePanel()?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    const items = all ? Array.from(all).filter(item => !item.closest('[hidden]')) : []
+    if (!items.length) return
+    const current = items.indexOf(document.activeElement as HTMLElement)
     const step = x > 0 || y < 0 ? 1 : -1
     this.focusAt = (current < 0 ? 0 : current + step + items.length) % items.length
     items[this.focusAt].focus({ preventScroll: true })
@@ -102,7 +110,7 @@ export class Ui {
 
   goBack(): void {
     if (this.screen !== 'menu') return
-    if (this.panel === 'lobby') this.setPanel('main')
+    if (this.panel === 'lobby') { this.net.leave(); this.setPanel('main') }
     else if (this.panel === 'pin') this.setPanel('switch')
     else if (this.panel === 'create') this.setPanel(this.createOrigin)
     else if (this.panel === 'switch') this.setPanel('main')
@@ -117,7 +125,13 @@ export class Ui {
     const action = button.dataset.action
     if (action === 'mute') this.toggleMute()
     else if (action === 'replay') this.replay()
-    else if (action === 'play') this.setPanel('lobby')
+    else if (action === 'play') this.openLobby()
+    else if (action === 'room-create') this.createRoom()
+    else if (action === 'room-join') this.joinRoom()
+    else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
+    else if (action === 'quick') this.net.quickChat(button.dataset.id as QuickChatId)
+    else if (action === 'emote') this.net.emote(button.dataset.id as EmoteId)
+    else if (action === 'copy-code') void navigator.clipboard?.writeText(this.net.roomCode).then(() => { this.lobbyMessage = this.i18n.t('lobby.copied'); this.renderLobby() }, () => undefined)
     else if (action === 'switch') this.setPanel('switch')
     else if (action === 'back') this.goBack()
     else if (action === 'add') { this.createOrigin = 'switch'; this.resetForm(); this.setPanel('create') }
@@ -129,7 +143,6 @@ export class Ui {
     else if (action === 'reset-avatar') await this.resetAvatar()
     else if (action === 'select-profile') await this.selectProfile(button.dataset.id ?? '')
     else if (action === 'pin-continue') await this.activatePendingProfile()
-    else if (action === 'dismiss') this.setPanel('main')
   }
 
   private onInput(event: Event): void {
@@ -289,6 +302,107 @@ export class Ui {
     }
   }
 
+  private openLobby(): void {
+    this.lobbyMessage = ''
+    const feed = this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')
+    feed?.replaceChildren()
+    this.setPanel('lobby')
+    this.renderLobby()
+  }
+
+  private lobbyIdentity(): { username: string; tier: 'youth' | 'standard' } | null {
+    const profile = this.profiles.active
+    const tier = serverTier(profile?.tier)
+    if (!profile) { this.lobbyMessage = this.i18n.t('lobby.needProfile'); return null }
+    if (!tier) { this.lobbyMessage = this.i18n.t('lobby.juniorOffline'); return null }
+    return { username: profile.username, tier }
+  }
+
+  private createRoom(): void {
+    const who = this.lobbyIdentity()
+    if (who) { this.lobbyMessage = ''; this.net.createRoom(who.username, who.tier) }
+    this.renderLobby()
+  }
+
+  private joinRoom(): void {
+    const who = this.lobbyIdentity()
+    const input = this.root.querySelector<HTMLInputElement>('#room-code')!
+    const code = normalizeRoomCode(input.value)
+    input.value = code
+    if (who && code.length !== 6) this.lobbyMessage = this.i18n.t('lobby.codeInvalid')
+    else if (who) { this.lobbyMessage = ''; this.net.joinRoom(code, who.username, who.tier) }
+    this.renderLobby()
+  }
+
+  private onNet(event: NetEvent): void {
+    if (event.type === 'error') {
+      const key = `lobby.error.${event.code}`
+      const text = this.i18n.t(key)
+      this.lobbyMessage = text === key ? this.i18n.t('lobby.error.generic') : text
+    } else if (event.type === 'room') {
+      this.lobbyMessage = ''
+      this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')?.replaceChildren()
+      this.addFeed(this.i18n.t('lobby.feed.joined', { code: event.roomCode }))
+    } else if (event.type === 'chat') {
+      this.addFeed(`@${this.net.nameOf(event.playerId)}: ${this.i18n.t(`chat.${event.id}`)}`)
+      if (event.playerId !== this.net.selfId) this.audio?.play('ui')
+    } else if (event.type === 'emote') {
+      this.addFeed(this.i18n.t('lobby.feed.emote', { name: `@${this.net.nameOf(event.playerId)}`, emote: this.i18n.t(`emote.${event.id}`) }))
+      if (event.playerId !== this.net.selfId) this.audio?.play('ui')
+    }
+    this.renderLobby()
+  }
+
+  private addFeed(text: string): void {
+    const feed = this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')
+    if (!feed) return
+    const item = document.createElement('li')
+    item.textContent = text
+    feed.prepend(item)
+    while (feed.children.length > 30) feed.lastElementChild?.remove()
+  }
+
+  private renderLobby(): void {
+    const panel = this.root.querySelector<HTMLElement>('[data-panel="lobby"]')
+    if (!panel) return
+    const status = this.net.status
+    const inRoom = status === 'in-room'
+    const busy = status === 'connecting' || status === 'connected'
+    const junior = !serverTier(this.profiles.active?.tier)
+    panel.querySelector<HTMLElement>('[data-role="lobby-join"]')!.hidden = inRoom
+    panel.querySelector<HTMLElement>('[data-role="lobby-room"]')!.hidden = !inRoom
+    for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-action="room-create"], [data-action="room-join"]')) button.disabled = busy || junior
+    panel.querySelector<HTMLInputElement>('#room-code')!.disabled = busy || junior
+    const message = this.lobbyMessage || (junior ? this.i18n.t(this.profiles.active ? 'lobby.juniorOffline' : 'lobby.needProfile')
+      : busy ? this.i18n.t('lobby.connecting') : inRoom ? '' : this.i18n.t('lobby.intro'))
+    panel.querySelector<HTMLElement>('[data-role="lobby-status"]')!.textContent = message
+    if (!inRoom) return
+    panel.querySelector<HTMLElement>('[data-role="room-code"]')!.textContent = this.net.roomCode
+    const players = [...this.net.players.values()]
+    panel.querySelector<HTMLElement>('[data-role="player-count"]')!.textContent = this.i18n.t('lobby.players', { count: players.length, max: 16 })
+    const list = panel.querySelector<HTMLElement>('[data-role="player-list"]')!
+    list.replaceChildren(...players.map(player => {
+      const item = document.createElement('li')
+      const dot = document.createElement('span')
+      dot.className = 'player-dot'
+      dot.style.background = /^#[0-9a-f]{6}$/i.test(player.outfit?.color ?? '') ? player.outfit.color : '#7c5cff'
+      const name = document.createElement('strong')
+      name.textContent = `@${player.username}`
+      item.append(dot, name)
+      if (player.id === this.net.selfId) {
+        const you = document.createElement('em')
+        you.textContent = this.i18n.t('lobby.you')
+        item.append(you)
+      }
+      return item
+    }))
+  }
+
+  private lobbyButtons(kind: 'quick' | 'emote', ids: readonly string[]): string {
+    const prefix = kind === 'quick' ? 'chat' : 'emote'
+    return ids.map(id => `<button class="chip-button" data-action="${kind}" data-id="${id}" type="button" data-i18n="${prefix}.${id}"></button>`).join('')
+  }
+
   private toggleMute(): void {
     this.muted = !this.muted
     this.audio?.setVolumes(0.65, 0.8, this.muted)
@@ -323,6 +437,7 @@ export class Ui {
     document.title = this.i18n.t('game.title')
     this.refreshProfile()
     this.updateMuteButton()
+    this.renderLobby()
   }
 
   private template(): string {
@@ -367,7 +482,26 @@ export class Ui {
       <p class="form-error" data-role="form-error" role="status"></p><button class="primary-button save-button" data-action="save-profile" type="button" data-i18n="profile.savePlay"></button><p class="offline-note" data-i18n="profile.localDisclaimer"></p>
     </article>
     <article class="menu-card panel small-panel" data-panel="pin" aria-hidden="true"><header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.pinTitle"></h2><span></span></header><p class="active-name" data-role="pin-name"></p><label class="field-label" for="unlock-pin" data-i18n="profile.pinLabel"></label><input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"><p class="form-error" data-role="pin-error" role="status"></p><button class="primary-button" data-action="pin-continue" type="button" data-i18n="profile.continue"></button></article>
-    <article class="menu-card panel small-panel" data-panel="lobby" aria-hidden="true"><button class="icon-button modal-close" data-action="dismiss" type="button" aria-label="Close">×</button><p class="local-label" data-i18n="menu.lobbyEyebrow"></p><h2 data-i18n="menu.lobbyTitle"></h2><p class="offline-note modal-note" data-i18n="menu.lobbyNote"></p><button class="primary-button" data-action="dismiss" type="button" data-i18n="menu.gotIt"></button></article>
+    <article class="menu-card panel lobby-panel" data-panel="lobby" aria-hidden="true">
+      <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="menu.lobbyTitle"></h2><span class="header-spacer"></span></header>
+      <p class="lobby-status" data-role="lobby-status" role="status" aria-live="polite"></p>
+      <div class="lobby-join" data-role="lobby-join">
+        <button class="primary-button" data-action="room-create" type="button" data-i18n="lobby.create"></button>
+        <p class="lobby-or" data-i18n="lobby.or"></p>
+        <div class="join-row"><input id="room-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" aria-label="Room code" placeholder="ABC123"><button class="secondary-button" data-action="room-join" type="button" data-i18n="lobby.join"></button></div>
+      </div>
+      <div class="lobby-room" data-role="lobby-room" hidden>
+        <div class="room-code-row"><span class="local-label" data-i18n="lobby.codeLabel"></span><button class="room-code" data-action="copy-code" type="button" data-role="room-code" title="Copy"></button><span class="player-count" data-role="player-count"></span></div>
+        <ul class="player-list" data-role="player-list"></ul>
+        <p class="field-label" data-i18n="lobby.quickTitle"></p>
+        <div class="chip-row">${this.lobbyButtons('quick', QUICK_CHAT_IDS)}</div>
+        <p class="field-label" data-i18n="lobby.emoteTitle"></p>
+        <div class="chip-row">${this.lobbyButtons('emote', EMOTE_IDS)}</div>
+        <ol class="lobby-feed" data-role="lobby-feed" aria-live="polite"></ol>
+        <button class="text-button" data-action="room-leave" type="button" data-i18n="lobby.leave"></button>
+      </div>
+      <p class="offline-note" data-i18n="menu.lobbyNote"></p>
+    </article>
   </section></main>
 </section>`
   }

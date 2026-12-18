@@ -22,12 +22,12 @@ describe('i18n', () => {
     const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort()
     for (const [key, value] of Object.entries(en)) expect(vars((zh as Record<string, string>)[key]), key).toEqual(vars(value))
   })
-  it('labels age tiers as local choices and avoids claiming connected services', () => {
+  it('labels age tiers as local choices and keeps Junior offline and online chat to approved phrases', () => {
     expect(en['profile.local']).toMatch(/LOCAL PROFILE.*OFFLINE/)
     expect(en['tier.under-9']).toContain('Under-9')
     expect(en['tier.9-12']).toContain('9–12')
     expect(en['tier.13+']).toContain('13+')
-    expect(en['profile.localDisclaimer']).toMatch(/not age verification.*not active/i)
-    expect(en['menu.lobbyNote']).toMatch(/No lobby.*connected/i)
+    expect(en['profile.localDisclaimer']).toMatch(/not age verification.*Junior profiles stay offline/i)
+    expect(en['menu.lobbyNote']).toMatch(/quick-chat.*No free-text.*Junior profiles stay offline/i)
   })
 })
