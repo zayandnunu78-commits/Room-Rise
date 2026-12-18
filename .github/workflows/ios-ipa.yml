@@ -52,8 +52,11 @@ jobs:
       - name: Run web tests
         run: pnpm test
 
-      - name: Build web app
+      - name: Build web app (npm run build equivalent; repo uses pnpm)
         run: pnpm build
+
+      - name: Check web build output
+        run: test -f dist/index.html
 
       - name: Create temporary Capacitor iOS wrapper
         shell: bash
@@ -119,7 +122,11 @@ jobs:
           set -euo pipefail
           CAP_ROOT="$RUNNER_TEMP/roomrise-capacitor"
           DERIVED_DATA="$RUNNER_TEMP/roomrise-derived-data"
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
 
+          # Unsigned device build: no Apple Developer account or provisioning profile needed.
           xcodebuild \
             -project "$CAP_ROOT/ios/App/App.xcodeproj" \
             -scheme App \
@@ -127,25 +134,46 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED_DATA" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGN_IDENTITY="" \
-            build
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            clean build
 
           APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/App.app"
-          test -d "$APP_PATH"
-          mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/App.app"
-          (cd "$RUNNER_TEMP/ipa" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa" Payload)
+          test -d "$APP_PATH" || { echo "::error::Xcode did not produce $APP_PATH"; exit 1; }
 
-          unzip -t "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa"
-          unzip -l "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa" | grep -F 'Payload/App.app/Info.plist'
-          shasum -a 256 "$GITHUB_WORKSPACE/RoomRise-unsigned.ipa"
+      - name: Package RoomRise.ipa (Payload/App.app)
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/roomrise-derived-data/Build/Products/Release-iphoneos/App.app"
+          STAGE="$RUNNER_TEMP/ipa"
+          IPA="$GITHUB_WORKSPACE/RoomRise.ipa"
+          rm -rf "$STAGE" "$IPA"
+          mkdir -p "$STAGE/Payload"
+          # ditto preserves framework symlinks; --norsrc keeps macOS resource forks out of the bundle.
+          ditto --norsrc "$APP_PATH" "$STAGE/Payload/App.app"
+          find "$STAGE" -name '.DS_Store' -delete
+          # Zip from inside the staging folder so Payload/ is the only top-level entry.
+          (cd "$STAGE" && /usr/bin/zip -qry -X "$IPA" Payload)
 
-      - name: Upload unsigned IPA artifact
+      - name: Verify IPA structure and Info.plist
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ios/verify-ipa.py RoomRise.ipa --bundle-id com.roomrise.prototype --version "$APP_VERSION" | tee verify.txt
+          unzip -l RoomRise.ipa | head -8
+          shasum -a 256 RoomRise.ipa | tee -a verify.txt
+          { echo '### RoomRise.ipa'; echo '```'; cat verify.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload RoomRise.ipa artifact
         uses: actions/upload-artifact@v4
         with:
           name: RoomRise-iOS-unsigned
-          path: RoomRise-unsigned.ipa
+          path: RoomRise.ipa
           if-no-files-found: error
           retention-days: 14
