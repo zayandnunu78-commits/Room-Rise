@@ -1,4 +1,4 @@
-name: Deploy realtime server to Fly.io
+name: Deploy Room Rise to Fly.io
 
 on:
   workflow_dispatch:
@@ -6,6 +6,13 @@ on:
     branches: [main]
     paths:
       - "server/**"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "Dockerfile"
+      - "fly.game.toml"
       - "fly.toml"
       - "Dockerfile.fly"
       - ".github/workflows/fly-deploy.yml"
@@ -30,5 +37,15 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       - name: Deploy
         run: flyctl deploy --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  deploy-game:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy web game
+        run: flyctl deploy -c fly.game.toml --remote-only --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

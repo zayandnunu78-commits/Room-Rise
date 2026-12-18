@@ -1,2 +1,7 @@
 fly.toml
+fly.game.toml
 .git
+node_modules
+dist
+ios
+xbox
