@@ -510,7 +510,7 @@ export class Ui {
     <article class="menu-card panel hub-panel" data-panel="hub" aria-hidden="true">
       <div class="hub-scene" data-role="hub-host"></div>
       <div class="hub-topbar"><button class="secondary-button hub-menu-button" data-action="back" type="button">‹ MENU</button><span class="hub-title">YOUR DORM</span><button class="secondary-button hub-menu-button" data-action="hub-lobby" type="button">ROOMS / CHAT</button></div>
-      <div class="hub-help">WASD / ARROWS / LEFT STICK · DRAG LEFT TO MOVE · DRAG RIGHT TO LOOK</div>
+      <div class="hub-help">WASD / ARROWS / LEFT STICK · DRAG LEFT TO MOVE · HOLD RIGHT TO AIM TELEPORT, RELEASE TO JUMP</div>
     </article>
     <article class="menu-card panel lobby-panel" data-panel="lobby" aria-hidden="true">
       <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="menu.lobbyTitle"></h2><span class="header-spacer"></span></header>
