@@ -507,7 +507,7 @@ export class Ui {
     <article class="menu-card panel small-panel" data-panel="pin" aria-hidden="true"><header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.pinTitle"></h2><span></span></header><p class="active-name" data-role="pin-name"></p><label class="field-label" for="unlock-pin" data-i18n="profile.pinLabel"></label><input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"><p class="form-error" data-role="pin-error" role="status"></p><button class="primary-button" data-action="pin-continue" type="button" data-i18n="profile.continue"></button></article>
     <article class="menu-card panel hub-panel" data-panel="hub" aria-hidden="true">
       <div class="hub-scene" data-role="hub-host"></div>
-      <div class="hub-topbar"><button class="secondary-button hub-menu-button" data-action="back" type="button">‹ MENU</button><span class="hub-title">ROOM RISE PLAZA</span><button class="secondary-button hub-menu-button" data-action="hub-lobby" type="button">ROOMS / CHAT</button></div>
+      <div class="hub-topbar"><button class="secondary-button hub-menu-button" data-action="back" type="button">‹ MENU</button><span class="hub-title">YOUR DORM</span><button class="secondary-button hub-menu-button" data-action="hub-lobby" type="button">ROOMS / CHAT</button></div>
       <div class="hub-help">WASD / ARROWS / LEFT STICK · DRAG LEFT TO MOVE · DRAG RIGHT TO LOOK</div>
     </article>
     <article class="menu-card panel lobby-panel" data-panel="lobby" aria-hidden="true">
