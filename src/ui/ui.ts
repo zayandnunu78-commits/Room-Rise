@@ -1,5 +1,5 @@
 import type { Audio } from '../engine/audio'
-import type { DormSaveStore } from '../engine/dorm-save'
+import type { DormPropKind, DormSaveStore } from '../engine/dorm-save'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
@@ -132,6 +132,21 @@ export class Ui {
     else if (action === 'replay') this.replay()
     else if (action === 'play') this.openHub()
     else if (action === 'hub-lobby') this.openLobby()
+    else if (action === 'builder-open') this.root.querySelector<HTMLElement>('[data-role="dorm-builder"]')!.hidden = false
+    else if (action === 'builder-close') this.root.querySelector<HTMLElement>('[data-role="dorm-builder"]')!.hidden = true
+    else if (action === 'prop-add') {
+      const added = this.hub?.addDormProp(button.dataset.kind as DormPropKind)
+      this.root.querySelector<HTMLElement>('[data-role="builder-status"]')!.textContent = added ? 'Prop added to your dorm.' : 'This layout is full (40 props maximum).'
+    }
+    else if (action === 'prop-clear') {
+      this.hub?.clearDormProps()
+      this.root.querySelector<HTMLElement>('[data-role="builder-status"]')!.textContent = 'Props cleared. Save to keep this change.'
+    }
+    else if (action === 'prop-save') {
+      this.hub?.saveDormLayout()
+      this.root.querySelector<HTMLElement>('[data-role="builder-status"]')!.textContent = 'Dorm layout saved on this device.'
+    }
+    else if (action === 'avatar-color') this.hub?.setAvatarShirtColor(button.dataset.color ?? '')
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
