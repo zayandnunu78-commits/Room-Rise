@@ -1,12 +1,14 @@
 import type { Audio } from '../engine/audio'
+import type { DormSaveStore } from '../engine/dorm-save'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
+import { SocialHub } from '../engine/social-hub'
 import { AvatarModelStore } from '../engine/avatar-models'
 import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, type EmoteId, type NetEvent, type QuickChatId } from '../engine/net'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
-type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
+type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby' | 'hub'
 
 export class Ui {
   screen: 'boot' | 'menu' = 'boot'
@@ -22,9 +24,10 @@ export class Ui {
   private readonly root: HTMLElement
   private readonly avatarModels = new AvatarModelStore()
   private readonly net = new RoomClient()
+  private hub?: SocialHub
   private lobbyMessage = ''
 
-  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
+  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly dormSave: DormSaveStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
     this.root.addEventListener('click', event => { void this.onClick(event) })
@@ -90,6 +93,7 @@ export class Ui {
   }
 
   navigate(x: number, y: number): void {
+    if (this.panel === 'hub') return
     const now = performance.now()
     if ((!x && !y) || now - this.lastDirectionAt < 190) return
     this.lastDirectionAt = now
@@ -110,7 +114,8 @@ export class Ui {
 
   goBack(): void {
     if (this.screen !== 'menu') return
-    if (this.panel === 'lobby') { this.net.leave(); this.setPanel('main') }
+    if (this.panel === 'lobby') { this.net.leave(); this.hub?.setPlayers([]); this.setPanel('main') }
+    else if (this.panel === 'hub') this.setPanel(this.net.status === 'in-room' ? 'lobby' : 'main')
     else if (this.panel === 'pin') this.setPanel('switch')
     else if (this.panel === 'create') this.setPanel(this.createOrigin)
     else if (this.panel === 'switch') this.setPanel('main')
@@ -125,7 +130,8 @@ export class Ui {
     const action = button.dataset.action
     if (action === 'mute') this.toggleMute()
     else if (action === 'replay') this.replay()
-    else if (action === 'play') this.openLobby()
+    else if (action === 'play') this.openHub()
+    else if (action === 'hub-lobby') this.openLobby()
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
@@ -302,7 +308,21 @@ export class Ui {
     }
   }
 
-  private openLobby(): void {
+  private openHub(): void {
+    const host = this.root.querySelector<HTMLElement>('[data-role="hub-host"]')
+    if (!host) return
+    this.hub ??= new SocialHub(host, this.dormSave, (position, rotation) => {
+      if (this.net.status === 'in-room') this.net.pose(position, rotation)
+    })
+    this.setPanel('hub')
+    this.hub.setPlayers([...this.net.players.values()])
+  }
+
+  setHubMovement(x: number, y: number): void {
+    if (this.panel === 'hub') this.hub?.setMove(x, y)
+  }
+
+  private openLobby(): void { 
     this.lobbyMessage = ''
     const feed = this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')
     feed?.replaceChildren()
@@ -340,9 +360,12 @@ export class Ui {
       const text = this.i18n.t(key)
       this.lobbyMessage = text === key ? this.i18n.t('lobby.error.generic') : text
     } else if (event.type === 'room') {
+      this.hub?.setPlayers(event.players)
       this.lobbyMessage = ''
       this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')?.replaceChildren()
       this.addFeed(this.i18n.t('lobby.feed.joined', { code: event.roomCode }))
+    } else if (event.type === 'players') {
+      this.hub?.setPlayers(event.players)
     } else if (event.type === 'chat') {
       this.addFeed(`@${this.net.nameOf(event.playerId)}: ${this.i18n.t(`chat.${event.id}`)}`)
       if (event.playerId !== this.net.selfId) this.audio?.play('ui')
@@ -426,6 +449,8 @@ export class Ui {
       element.setAttribute('aria-hidden', String(!active))
     }
     this.root.dataset.activePanel = panel
+    if (panel === 'hub') this.hub?.start()
+    else this.hub?.stop()
     this.root.querySelector<HTMLElement>(`[data-panel="${panel}"] button:not([disabled]), [data-panel="${panel}"] input:not([disabled])`)?.focus({ preventScroll: true })
     this.refreshProfile()
   }
@@ -482,6 +507,11 @@ export class Ui {
       <p class="form-error" data-role="form-error" role="status"></p><button class="primary-button save-button" data-action="save-profile" type="button" data-i18n="profile.savePlay"></button><p class="offline-note" data-i18n="profile.localDisclaimer"></p>
     </article>
     <article class="menu-card panel small-panel" data-panel="pin" aria-hidden="true"><header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.pinTitle"></h2><span></span></header><p class="active-name" data-role="pin-name"></p><label class="field-label" for="unlock-pin" data-i18n="profile.pinLabel"></label><input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"><p class="form-error" data-role="pin-error" role="status"></p><button class="primary-button" data-action="pin-continue" type="button" data-i18n="profile.continue"></button></article>
+    <article class="menu-card panel hub-panel" data-panel="hub" aria-hidden="true">
+      <div class="hub-scene" data-role="hub-host"></div>
+      <div class="hub-topbar"><button class="secondary-button hub-menu-button" data-action="back" type="button">‹ MENU</button><span class="hub-title">YOUR DORM</span><button class="secondary-button hub-menu-button" data-action="hub-lobby" type="button">ROOMS / CHAT</button></div>
+      <div class="hub-help">WASD / ARROWS / LEFT STICK · DRAG LEFT TO MOVE · HOLD RIGHT TO AIM TELEPORT, RELEASE TO JUMP</div>
+    </article>
     <article class="menu-card panel lobby-panel" data-panel="lobby" aria-hidden="true">
       <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="menu.lobbyTitle"></h2><span class="header-spacer"></span></header>
       <p class="lobby-status" data-role="lobby-status" role="status" aria-live="polite"></p>

@@ -44,8 +44,8 @@ export class Input {
 
   update(): void {
     const active = navigator.getGamepads?.().find(pad => pad?.connected) ?? null
-    let x = (this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('ArrowLeft') ? 1 : 0)
-    let y = (this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('ArrowDown') ? 1 : 0)
+    let x = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0)
+    let y = (this.keys.has('ArrowUp') || this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('ArrowDown') || this.keys.has('KeyS') ? 1 : 0)
     if (active) {
       if (active.index !== this.padIndex || active.id !== this.padId) this.padPrev = []
       this.padIndex = active.index

@@ -3,6 +3,7 @@ import { Audio } from './engine/audio'
 import { BootLoader } from './engine/boot-loader'
 import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
+import { DormSaveStore } from './engine/dorm-save'
 import { ProfileStore } from './engine/profiles'
 import { SaveStore } from './engine/save'
 import { Ui } from './ui/ui'
@@ -12,6 +13,7 @@ async function boot(): Promise<void> {
   const profiles = new ProfileStore()
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input()
+  const dormSave = new DormSaveStore()
   let ui: Ui
   let loader: BootLoader
   let audio: Audio | undefined
@@ -36,13 +38,14 @@ async function boot(): Promise<void> {
     }
   }
 
-  ui = new Ui(i18n, profiles, () => { void run() })
+  ui = new Ui(i18n, profiles, dormSave, () => { void run() })
   loader = new BootLoader(ui, audioFactory)
   void run()
 
   const frame = () => {
     input.update()
     if (ui.screen === 'menu') {
+      ui.setHubMovement(input.move.x, input.move.y)
       ui.navigate(input.move.x, input.move.y)
       if (input.consume('confirm')) ui.confirmFocused()
       if (input.consume('back')) ui.goBack()
@@ -51,7 +54,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles }
+  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles, dormSave }
 }
 
 boot().catch(error => {
