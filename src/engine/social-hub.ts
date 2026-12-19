@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import type { RemotePlayer, Vec3 } from './net'
 
-/** Lightweight third-person social plaza. One renderer, capped DPR, no realtime shadows. */
+/** Lightweight third-person personal dorm room. One renderer, capped DPR, no realtime shadows. */
 export class SocialHub {
   private readonly scene = new THREE.Scene()
-  private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.1, 90)
+  private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.1, 45)
   private readonly renderer: THREE.WebGLRenderer
   private readonly world = new THREE.Group()
   private readonly player = new THREE.Group()
@@ -29,10 +29,9 @@ export class SocialHub {
     this.renderer.setClearColor(0x111a2c)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.domElement.className = 'social-hub-canvas'
-    this.renderer.domElement.setAttribute('aria-label', '3D Room Rise social plaza. Drag the left side to move and the right side to look around.')
+    this.renderer.domElement.setAttribute('aria-label', '3D Room Rise dorm room. Drag the left side to move and the right side to look around.')
     this.host.prepend(this.renderer.domElement)
-    this.scene.background = new THREE.Color(0x9bc9e8)
-    this.scene.fog = new THREE.Fog(0x9bc9e8, 28, 72)
+    this.scene.background = new THREE.Color(0x242b3c)
     this.scene.add(new THREE.HemisphereLight(0xeaf5ff, 0x50604f, 2.1))
     const sun = new THREE.DirectionalLight(0xfff0d5, 2.0)
     sun.position.set(-8, 15, 7)
@@ -115,57 +114,75 @@ export class SocialHub {
   }
 
   private buildWorld(): void {
-    const mat = (color: number, roughness = 0.88) => new THREE.MeshStandardMaterial({ color, roughness })
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), mat(0x5d966b))
-    ground.rotation.x = -Math.PI / 2
-    this.world.add(ground)
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(8, 32), mat(0xb9b7b0))
-    plaza.rotation.x = -Math.PI / 2
-    plaza.position.y = 0.025
-    this.world.add(plaza)
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(4, 34), mat(0xd5c9ad))
-    path.rotation.x = -Math.PI / 2
-    path.position.set(0, 0.035, -17)
-    this.world.add(path)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(5.8, 0.12, 6, 40), mat(0x4ec9d8))
-    ring.rotation.x = Math.PI / 2
-    ring.position.y = 0.08
-    this.world.add(ring)
-    const colors = [0x7b70d8, 0xe58b5d, 0x4c9fba, 0xd0ad58]
-    for (let i = 0; i < 4; i++) {
-      const angle = i * Math.PI / 2
-      const x = Math.sin(angle) * 13
-      const z = Math.cos(angle) * 13 - 12
-      const building = new THREE.Mesh(new THREE.BoxGeometry(6, 4.4, 5), mat(colors[i]))
-      building.position.set(x, 2.2, z)
-      this.world.add(building)
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 2.2, 4), mat(0x343b59))
-      roof.position.set(x, 5.4, z)
-      roof.rotation.y = Math.PI / 4
-      this.world.add(roof)
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2, 0.12), mat(0x26364a))
-      door.position.set(x, 1, z + 2.56)
-      this.world.add(door)
+    const mat = (color: number, roughness = 0.86) => new THREE.MeshStandardMaterial({ color, roughness })
+    const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, parent = this.world) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color))
+      mesh.position.set(x, y, z)
+      parent.add(mesh)
+      return mesh
     }
-    for (let i = 0; i < 24; i++) {
-      const angle = i * 2.399
-      const radius = 19 + (i % 3) * 2.4
-      const x = Math.cos(angle) * radius
-      const z = Math.sin(angle) * radius - 7
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.6, 6), mat(0x76513a))
-      trunk.position.set(x, 0.8, z)
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), mat(i % 2 ? 0x397b58 : 0x4a8c61))
-      crown.position.set(x, 2.15, z)
-      this.world.add(trunk, crown)
-    }
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.25, 0.2), mat(0x27334c))
-    sign.position.set(0, 3.2, -7.2)
-    this.world.add(sign)
-    const postA = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.18), mat(0x27334c))
-    const postB = postA.clone()
-    postA.position.set(-2.1, 1.25, -7.2)
-    postB.position.set(2.1, 1.25, -7.2)
-    this.world.add(postA, postB)
+    // Compact, welcoming starter dorm: enclosed room, warm floor, accent walls.
+    box(16, 0.35, 14, 0x9b8069, 0, -0.2, 0)
+    box(16, 5.8, 0.35, 0x59677e, 0, 2.7, -7)
+    box(0.35, 5.8, 14, 0x68758b, -8, 2.7, 0)
+    box(0.35, 5.8, 14, 0x68758b, 8, 2.7, 0)
+    box(16, 0.35, 14, 0x3b4659, 0, 5.65, 0)
+    // Skirting and a soft rug make the room read as a bedroom.
+    box(15.8, 0.18, 0.12, 0xd8c4a5, 0, 0.02, -6.78)
+    box(0.12, 0.18, 13.6, 0xd8c4a5, -7.78, 0.02, 0)
+    box(0.12, 0.18, 13.6, 0xd8c4a5, 7.78, 0.02, 0)
+    box(6.2, 0.06, 4.2, 0x4a5972, -3.5, 0.02, -1.6)
+    // Bed and headboard, placed along the left wall.
+    box(3.3, 0.55, 4.6, 0x34445e, -5.2, 0.42, -2.8)
+    box(3.15, 0.28, 4.35, 0x6d9fbd, -5.2, 0.82, -2.8)
+    box(1.15, 0.22, 0.9, 0xe9e5dc, -5.85, 1.02, -4.25)
+    box(3.5, 1.25, 0.22, 0x76513f, -5.2, 1.12, -5.15)
+    // Nightstand and lamp.
+    box(1.15, 0.8, 1.05, 0x76513f, -3.0, 0.42, -5.15)
+    box(0.12, 0.5, 0.12, 0xd8c28b, -3.0, 1.08, -5.15)
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), mat(0xffd98c))
+    lamp.position.set(-3, 1.38, -5.15)
+    this.world.add(lamp)
+    // Desk, monitor, chair and shelf on the right side.
+    box(3.4, 0.18, 1.35, 0x76513f, 4.7, 1.55, -4.9)
+    for (const x of [3.25, 6.15]) for (const z of [-5.35, -4.45]) box(0.14, 1.5, 0.14, 0x4d382e, x, 0.78, z)
+    box(1.65, 1.05, 0.12, 0x202a3c, 4.7, 2.2, -5.45)
+    box(1.42, 0.82, 0.04, 0x5db4d5, 4.7, 2.2, -5.36)
+    box(1.25, 0.12, 0.7, 0x343b4a, 4.7, 0.9, -3.2)
+    box(0.14, 0.9, 0.14, 0x343b4a, 4.7, 0.48, -3.2)
+    box(4.2, 0.22, 0.55, 0x76513f, 3.9, 3.8, -6.55)
+    for (let i = 0; i < 4; i++) box(0.55, 0.48, 0.42, [0x5f91b4, 0xd6a45f, 0x8a78bd, 0x65a18c][i], 2.35 + i * 0.95, 4.15, -6.2)
+    // Window and blue glass on the back wall.
+    box(3.6, 2.25, 0.12, 0x27364b, -0.4, 3.1, -6.77)
+    box(3.25, 1.9, 0.05, 0x7fc5df, -0.4, 3.1, -6.68)
+    box(0.12, 2.1, 0.12, 0xd6dbe0, -0.4, 3.1, -6.58)
+    box(3.45, 0.12, 0.12, 0xd6dbe0, -0.4, 3.1, -6.58)
+    // Personal wall art and a small pinboard.
+    box(1.65, 1.45, 0.12, 0x26354b, 2.2, 3.1, -6.76)
+    box(1.42, 1.2, 0.05, 0xe5b86c, 2.2, 3.1, -6.68)
+    box(0.9, 0.75, 0.12, 0x76513f, -6.72, 3.0, -6.72)
+    box(0.68, 0.52, 0.05, 0x7fc5df, -6.72, 3.0, -6.64)
+    // Dorm entry door and a bright trim frame.
+    box(1.55, 3.1, 0.18, 0x344b66, 6.9, 1.55, 6.82)
+    box(1.8, 3.35, 0.12, 0xe4c58d, 6.9, 1.68, 6.7)
+    box(1.5, 3.05, 0.12, 0x344b66, 6.9, 1.55, 6.61)
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat(0xe9c77c))
+    knob.position.set(6.38, 1.5, 6.5)
+    this.world.add(knob)
+    // Beanbag and a little floor plant.
+    const beanbag = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 8), mat(0x8a6fbd))
+    beanbag.scale.set(1.2, 0.72, 1)
+    beanbag.position.set(2.8, 0.65, 2.1)
+    this.world.add(beanbag)
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.65, 8), mat(0xc27d55))
+    pot.position.set(-6.8, 0.32, 4.8)
+    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1), mat(0x4f9868))
+    leaves.position.set(-6.8, 1.15, 4.8)
+    this.world.add(pot, leaves)
+    // Soft ceiling light fixture (emissive-looking, inexpensive geometry).
+    const ceiling = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 0.18, 12), mat(0xffdf9b))
+    ceiling.position.set(0, 5.35, 0)
+    this.world.add(ceiling)
   }
 
   private makeAvatar(color: string): THREE.Group {
@@ -235,8 +252,8 @@ export class SocialHub {
     if (direction.lengthSq() > 0.001) {
       direction.normalize().multiplyScalar(4.2 * dt)
       this.player.position.add(direction)
-      this.player.position.x = THREE.MathUtils.clamp(this.player.position.x, -34, 34)
-      this.player.position.z = THREE.MathUtils.clamp(this.player.position.z, -43, 25)
+      this.player.position.x = THREE.MathUtils.clamp(this.player.position.x, -6.5, 6.5)
+      this.player.position.z = THREE.MathUtils.clamp(this.player.position.z, -5.5, 5.5)
       this.player.rotation.y = Math.atan2(direction.x, direction.z)
     }
     const target = this.player.position.clone().add(new THREE.Vector3(0, 1.25, 0))
