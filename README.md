@@ -42,3 +42,12 @@ The following reusable modules are now present on `step-3-social-hub`:
 - `src/engine/teleport-beam.ts`: reusable Three.js teleport arc and landing marker. The caller must provide a validated landing point from the real collision/floor system.
 
 These are foundation modules, not a finished Dorm Room scene. They are not yet wired into the boot UI, player movement, multiplayer, or avatar renderer, and device/build validation remains to be run.
+
+
+### Dorm foundation wiring
+
+The existing `SocialHub` now receives the `DormSaveStore` created at app startup and renders the saved props from the first local layout. Saved prop positions, rotations, and validated colors are applied to lightweight Three.js meshes. The existing menu, profile flow, and network room client remain in place.
+
+Teleport controls are connected inside the dorm: hold/drag on the right side to aim the beam at a valid floor point, then release to teleport. The aim hum and arrival cue use the procedural `TeleportAudio` module. The beam only accepts floor intersections inside the room bounds; this is a starter teleport interaction, not a full collision or navigation system.
+
+The builder UI for creating/editing props and selecting layouts is still a separate next step. These changes have not yet been validated by a local typecheck/build or on-device run.
