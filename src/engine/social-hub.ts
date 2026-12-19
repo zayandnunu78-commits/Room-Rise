@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { RemotePlayer, Vec3 } from './net'
+import type { DormSaveStore, DormProp } from './dorm-save'
 
 /** Lightweight third-person personal dorm room. One renderer, capped DPR, no realtime shadows. */
 export class SocialHub {
@@ -23,7 +24,7 @@ export class SocialHub {
   private pointerMode: 'move' | 'look' | null = null
   private readonly onVisibility = () => { if (document.hidden) cancelAnimationFrame(this.raf); else if (this.active) this.frame() }
 
-  constructor(private readonly host: HTMLElement, private readonly onPose: (position: Vec3, rotation: Vec3) => void) {
+  constructor(private readonly host: HTMLElement, private readonly dormSave: DormSaveStore, private readonly onPose: (position: Vec3, rotation: Vec3) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'low-power' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25))
     this.renderer.setClearColor(0x111a2c)
@@ -38,6 +39,7 @@ export class SocialHub {
     this.scene.add(sun)
     this.scene.add(this.world)
     this.buildWorld()
+    this.buildSavedProps()
     this.buildPlayer()
     this.camera.position.set(0, 4.2, 7)
     this.resizeObserver = new ResizeObserver(() => this.resize())
@@ -183,6 +185,33 @@ export class SocialHub {
     const ceiling = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 0.18, 12), mat(0xffdf9b))
     ceiling.position.set(0, 5.35, 0)
     this.world.add(ceiling)
+  }
+
+
+  /** Render the current locally saved layout. Props are capped and sanitized by DormSaveStore. */
+  private buildSavedProps(): void {
+    const layout = this.dormSave.data.layouts[0]
+    if (!layout) return
+    for (const prop of layout.props) {
+      const material = new THREE.MeshStandardMaterial({
+        color: /^#[0-9a-f]{6}$/i.test(prop.color) ? prop.color : '#397bd8',
+        roughness: 0.82,
+      })
+      let geometry: THREE.BufferGeometry
+      switch (prop.kind) {
+        case 'poster': geometry = new THREE.BoxGeometry(0.9, 1.15, 0.06); break
+        case 'lamp': geometry = new THREE.CylinderGeometry(0.16, 0.22, 0.7, 8); break
+        case 'trophy': geometry = new THREE.ConeGeometry(0.24, 0.55, 8); break
+        case 'chair': geometry = new THREE.BoxGeometry(0.65, 0.85, 0.65); break
+        case 'plant': geometry = new THREE.IcosahedronGeometry(0.42, 1); break
+        case 'basketball-hoop': geometry = new THREE.TorusGeometry(0.34, 0.045, 6, 16); break
+      }
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.position.set(prop.x, prop.y, prop.z)
+      mesh.rotation.y = prop.rotation
+      if (prop.kind === 'basketball-hoop') mesh.rotation.x = Math.PI / 2
+      this.world.add(mesh)
+    }
   }
 
   private makeAvatar(color: string): THREE.Group {
