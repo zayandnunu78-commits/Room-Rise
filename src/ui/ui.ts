@@ -1,4 +1,5 @@
 import type { Audio } from '../engine/audio'
+import type { DormSaveStore } from '../engine/dorm-save'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
@@ -26,7 +27,7 @@ export class Ui {
   private hub?: SocialHub
   private lobbyMessage = ''
 
-  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
+  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly dormSave: DormSaveStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
     this.root.addEventListener('click', event => { void this.onClick(event) })
@@ -310,7 +311,7 @@ export class Ui {
   private openHub(): void {
     const host = this.root.querySelector<HTMLElement>('[data-role="hub-host"]')
     if (!host) return
-    this.hub ??= new SocialHub(host, (position, rotation) => {
+    this.hub ??= new SocialHub(host, this.dormSave, (position, rotation) => {
       if (this.net.status === 'in-room') this.net.pose(position, rotation)
     })
     this.setPanel('hub')
