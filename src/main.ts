@@ -43,6 +43,7 @@ async function boot(): Promise<void> {
   const frame = () => {
     input.update()
     if (ui.screen === 'menu') {
+      ui.setHubMovement(input.move.x, input.move.y)
       ui.navigate(input.move.x, input.move.y)
       if (input.consume('confirm')) ui.confirmFocused()
       if (input.consume('back')) ui.goBack()
