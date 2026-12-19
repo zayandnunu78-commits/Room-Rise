@@ -72,3 +72,22 @@
     line-height: 1.25;
   }
 }
+
+/* Personal dorm builder overlay */
+.hub-top-actions{display:flex;align-items:center;gap:7px;pointer-events:auto}
+.dorm-builder{position:absolute;z-index:4;top:max(58px,calc(env(safe-area-inset-top) + 52px));right:max(12px,env(safe-area-inset-right));width:min(310px,calc(100vw - 24px));max-height:calc(100dvh - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;padding:16px;border:1px solid rgba(255,255,255,.17);border-radius:18px;background:rgba(12,15,25,.96);box-shadow:0 18px 55px rgba(0,0,0,.5);backdrop-filter:blur(16px);color:#fff}
+.dorm-builder[hidden]{display:none}
+.dorm-builder header{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#c8baff;letter-spacing:.12em;font-size:12px}
+.dorm-builder header .icon-button{width:34px;height:34px}
+.dorm-builder p{margin:8px 0;color:rgba(245,243,255,.7);font-size:12px;line-height:1.4}
+.dorm-builder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.dorm-builder-grid button,.dorm-builder-actions button{min-height:38px;padding:8px;border:1px solid rgba(255,255,255,.15);border-radius:10px;background:rgba(255,255,255,.07);font-size:12px;font-weight:700}
+.dorm-builder .builder-label{margin-top:14px;color:#c8baff;font-size:10px;font-weight:900;letter-spacing:.12em}
+.dorm-color-row{display:flex;gap:10px}
+.dorm-color-row button{width:34px;height:34px;border:2px solid rgba(255,255,255,.8);border-radius:50%}
+.dorm-color-row button:nth-child(1){background:#397bd8}.dorm-color-row button:nth-child(2){background:#e45b70}.dorm-color-row button:nth-child(3){background:#55a77b}.dorm-color-row button:nth-child(4){background:#8b6bd1}
+.dorm-builder-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.dorm-builder-actions button:last-child{border:0;background:linear-gradient(100deg,#47c8ff,#a68aff);color:#10101a}
+.dorm-builder [data-role="builder-status"]{min-height:16px;margin-bottom:0;font-size:11px}
+@media(max-height:560px){.dorm-builder{top:max(46px,calc(env(safe-area-inset-top) + 42px));max-height:calc(100dvh - 65px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:11px}.dorm-builder-grid button{min-height:32px}.dorm-builder .builder-label{margin-top:8px}}
+@media(max-width:600px){.hub-top-actions{gap:4px}.dorm-builder{right:7px;width:min(290px,calc(100vw - 14px))}}
