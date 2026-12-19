@@ -23,6 +23,9 @@ export class Ui {
   private readonly avatarModels = new AvatarModelStore()
   private readonly net = new RoomClient()
   private lobbyMessage = ''
+  private loadingTipTimer = 0
+  private loadingTransitionTimer = 0
+  private loadingProgressTimer = 0
 
   constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
@@ -125,7 +128,7 @@ export class Ui {
     const action = button.dataset.action
     if (action === 'mute') this.toggleMute()
     else if (action === 'replay') this.replay()
-    else if (action === 'play') this.openLobby()
+    else if (action === 'play') this.beginLobbyLoading()
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
@@ -302,7 +305,73 @@ export class Ui {
     }
   }
 
+  private beginLobbyLoading(): void {
+    this.audio?.play('whoosh')
+    const loading = this.root.querySelector<HTMLElement>('[data-screen="hub-loading"]')
+    if (!loading) { this.openLobby(); return }
+    loading.classList.add('is-active')
+    loading.setAttribute('aria-hidden', 'false')
+    const tips = [
+      'Create a room or enter a code to join friends.',
+      'Use quick chat and emotes to say hello in the lobby.',
+      'Room Rise keeps your profile and avatar on this device.',
+      'You can play offline; online rooms need a connection.',
+    ]
+    const tip = loading.querySelector<HTMLElement>('[data-role="loading-tip"]')!
+    const status = loading.querySelector<HTMLElement>('[data-role="hub-loading-status"]')!
+    const percent = loading.querySelector<HTMLElement>('[data-role="hub-percent"]')!
+    const bar = loading.querySelector<HTMLElement>('[data-role="hub-progress"]')!
+    let tipIndex = 0
+    let progress = 8
+    tip.textContent = tips[tipIndex]
+    tip.classList.add('tip-enter')
+    bar.style.setProperty('--progress', `${progress}%`)
+    bar.setAttribute('aria-valuenow', String(progress))
+    percent.textContent = `${progress}%`
+    status.textContent = 'Preparing the room…'
+    window.clearInterval(this.loadingTipTimer)
+    window.clearTimeout(this.loadingTransitionTimer)
+    window.clearInterval(this.loadingProgressTimer)
+    this.loadingTipTimer = window.setInterval(() => {
+      tip.classList.remove('tip-enter')
+      tip.classList.add('tip-exit')
+      window.setTimeout(() => {
+        if (!loading.classList.contains('is-active')) return
+        tipIndex = (tipIndex + 1) % tips.length
+        tip.textContent = tips[tipIndex]
+        tip.classList.remove('tip-exit')
+        tip.classList.add('tip-enter')
+        this.audio?.play('ui')
+      }, 220)
+    }, 2300)
+    this.loadingProgressTimer = window.setInterval(() => {
+      progress = Math.min(92, progress + 12 + Math.floor(Math.random() * 13))
+      bar.classList.remove('progress-tick')
+      void bar.offsetWidth
+      bar.classList.add('progress-tick')
+      bar.style.setProperty('--progress', `${progress}%`)
+      bar.setAttribute('aria-valuenow', String(progress))
+      percent.textContent = `${progress}%`
+      status.textContent = progress > 55 ? 'Checking room options…' : 'Getting the lobby ready…'
+    }, 260)
+    this.loadingTransitionTimer = window.setTimeout(() => {
+      window.clearInterval(this.loadingProgressTimer)
+      bar.style.setProperty('--progress', '100%')
+      bar.setAttribute('aria-valuenow', '100')
+      percent.textContent = '100%'
+      status.textContent = 'Ready'
+      window.setTimeout(() => {
+        loading.classList.remove('is-active')
+        loading.setAttribute('aria-hidden', 'true')
+        this.openLobby()
+      }, 280)
+    }, 1250)
+  }
+
   private openLobby(): void {
+    window.clearInterval(this.loadingTipTimer)
+    window.clearTimeout(this.loadingTransitionTimer)
+    window.clearInterval(this.loadingProgressTimer)
     this.lobbyMessage = ''
     const feed = this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')
     feed?.replaceChildren()
@@ -503,6 +572,13 @@ export class Ui {
       <p class="offline-note" data-i18n="menu.lobbyNote"></p>
     </article>
   </section></main>
+  <section class="screen screen-hub-loading" data-screen="hub-loading" aria-label="Loading lobby" aria-hidden="true">
+    <div class="boot-wallpaper" aria-hidden="true"></div><div class="boot-vignette" aria-hidden="true"></div>
+    <main class="hub-loading-card"><img src="/images/room-rise-logo.png" alt="Room Rise" class="hub-loading-logo"><p class="hub-loading-kicker">ROOM RISE</p><h1>Getting the lobby ready</h1>
+      <p class="hub-loading-tip" data-role="loading-tip" aria-live="polite"></p>
+      <div class="boot-progress-wrap"><div class="boot-progress-track" data-role="hub-progress" role="progressbar" aria-label="Loading lobby" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="boot-progress-fill"></span></div><div class="boot-progress-readout"><span class="boot-status" data-role="hub-loading-status" role="status" aria-live="polite">Preparing the room…</span><strong class="boot-percent" data-role="hub-percent">0%</strong></div></div>
+    </main>
+  </section>
 </section>`
   }
 }
