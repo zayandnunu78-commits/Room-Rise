@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { RemotePlayer, Vec3 } from './net'
-import type { DormSaveStore, DormProp } from './dorm-save'
+import type { DormSaveStore } from './dorm-save'
+import { TeleportAudio } from './teleport-audio'
+import { TeleportBeam } from './teleport-beam'
 
 /** Lightweight third-person personal dorm room. One renderer, capped DPR, no realtime shadows. */
 export class SocialHub {
@@ -13,6 +15,9 @@ export class SocialHub {
   private readonly clock = new THREE.Clock()
   private readonly resizeObserver: ResizeObserver
   private readonly move = new THREE.Vector2()
+  private readonly teleportAudio = new TeleportAudio()
+  private readonly teleportBeam: TeleportBeam
+  private teleportLanding?: THREE.Vector3
   private yaw = 0
   private pitch = -0.12
   private raf = 0
@@ -39,6 +44,7 @@ export class SocialHub {
     this.scene.add(sun)
     this.scene.add(this.world)
     this.buildWorld()
+    this.teleportBeam = new TeleportBeam(this.scene)
     this.buildSavedProps()
     this.buildPlayer()
     this.camera.position.set(0, 4.2, 7)
@@ -97,6 +103,8 @@ export class SocialHub {
 
   dispose(): void {
     this.stop()
+    this.teleportAudio.dispose()
+    this.teleportBeam.dispose()
     document.removeEventListener('visibilitychange', this.onVisibility)
     this.resizeObserver.disconnect()
     const canvas = this.renderer.domElement
@@ -238,6 +246,7 @@ export class SocialHub {
     this.pointerLast.copy(this.pointerStart)
     const rect = this.renderer.domElement.getBoundingClientRect()
     this.pointerMode = event.clientX - rect.left < rect.width * 0.48 ? 'move' : 'look'
+    if (this.pointerMode === 'look') this.teleportAudio.unlock()
     this.renderer.domElement.setPointerCapture(event.pointerId)
   }
 
@@ -259,8 +268,38 @@ export class SocialHub {
   private pointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.pointerId) return
     if (this.pointerMode === 'move') this.move.set(0, 0)
+    else if (this.pointerMode === 'look') {
+      this.teleportAudio.stopAim()
+      if (this.teleportLanding) {
+        this.player.position.set(this.teleportLanding.x, 0, this.teleportLanding.z)
+        this.teleportAudio.playArrival()
+      }
+      this.teleportLanding = undefined
+      this.teleportBeam.hide()
+    }
     this.pointerId = null
     this.pointerMode = null
+  }
+
+
+  /** Preview a floor-safe landing point while the right side of the screen is held. */
+  private updateTeleportPreview(): void {
+    const direction = new THREE.Vector3()
+    this.camera.getWorldDirection(direction)
+    const origin = this.camera.position.clone()
+    const ray = new THREE.Ray(origin, direction)
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+    const landing = new THREE.Vector3()
+    const hit = ray.intersectPlane(floor, landing)
+    if (hit && Math.abs(landing.x) <= 6.3 && Math.abs(landing.z) <= 5.3) {
+      this.teleportLanding = landing.clone()
+      this.teleportBeam.update(origin, direction, landing)
+      this.teleportAudio.startAim()
+    } else {
+      this.teleportLanding = undefined
+      this.teleportBeam.update(origin, direction)
+      this.teleportAudio.stopAim()
+    }
   }
 
   private resize(): void {
@@ -289,6 +328,7 @@ export class SocialHub {
     const offset = new THREE.Vector3(Math.sin(this.yaw) * 6.5, 3.1 + this.pitch * 2, Math.cos(this.yaw) * 6.5)
     this.camera.position.lerp(target.clone().add(offset), 1 - Math.exp(-7 * dt))
     this.camera.lookAt(target)
+    if (this.pointerMode === 'look') this.updateTeleportPreview()
     this.renderer.render(this.scene, this.camera)
     const now = performance.now()
     if (now - this.lastPoseAt > 120) {
