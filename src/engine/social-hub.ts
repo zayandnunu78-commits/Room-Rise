@@ -291,7 +291,7 @@ export class SocialHub {
   }
 
   private buildPlayer(): void {
-    this.player.add(...this.makeAvatar('#168bdf').children)
+    this.player.add(...this.makeAvatar(this.dormSave.data.avatar.shirtColor).children)
     this.world.add(this.player)
   }
 
