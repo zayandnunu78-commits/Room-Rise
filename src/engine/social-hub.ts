@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { RemotePlayer, Vec3 } from './net'
-import type { DormSaveStore } from './dorm-save'
+import type { DormPropKind, DormSaveStore } from './dorm-save'
 import { TeleportAudio } from './teleport-audio'
 import { TeleportBeam } from './teleport-beam'
 
@@ -10,6 +10,7 @@ export class SocialHub {
   private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.1, 45)
   private readonly renderer: THREE.WebGLRenderer
   private readonly world = new THREE.Group()
+  private readonly props = new THREE.Group()
   private readonly player = new THREE.Group()
   private readonly remotes = new Map<string, THREE.Group>()
   private readonly clock = new THREE.Clock()
@@ -43,6 +44,7 @@ export class SocialHub {
     sun.position.set(-8, 15, 7)
     this.scene.add(sun)
     this.scene.add(this.world)
+    this.world.add(this.props)
     this.buildWorld()
     this.teleportBeam = new TeleportBeam(this.scene)
     this.buildSavedProps()
@@ -218,8 +220,62 @@ export class SocialHub {
       mesh.position.set(prop.x, prop.y, prop.z)
       mesh.rotation.y = prop.rotation
       if (prop.kind === 'basketball-hoop') mesh.rotation.x = Math.PI / 2
-      this.world.add(mesh)
+      this.props.add(mesh)
     }
+  }
+
+  addDormProp(kind: DormPropKind): boolean {
+    const layout = this.dormSave.data.layouts[0]
+    if (!layout || layout.props.length >= 40) return false
+    const x = THREE.MathUtils.clamp(this.player.position.x + Math.sin(this.yaw) * 1.5, -6.5, 6.5)
+    const z = THREE.MathUtils.clamp(this.player.position.z + Math.cos(this.yaw) * 1.5, -5.5, 5.5)
+    const color = kind === 'plant' ? '#4f9868' : kind === 'poster' ? '#e5b86c' : kind === 'trophy' ? '#e8b84b' : '#397bd8'
+    const prop = { id: `prop-${Date.now()}-${layout.props.length}`, kind, x, y: kind === 'poster' ? 1.8 : 0.55, z, rotation: 0, color }
+    layout.props.push(prop)
+    this.renderProp(prop)
+    return true
+  }
+
+  clearDormProps(): void {
+    const layout = this.dormSave.data.layouts[0]
+    if (!layout) return
+    layout.props = []
+    for (const child of [...this.props.children]) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose()
+        const materials = Array.isArray(child.material) ? child.material : [child.material]
+        materials.forEach(material => material.dispose())
+      }
+      this.props.remove(child)
+    }
+  }
+
+  saveDormLayout(): void { this.dormSave.save() }
+
+  setAvatarShirtColor(color: string): void {
+    if (!/^#[0-9a-f]{6}$/i.test(color)) return
+    this.dormSave.data.avatar.shirtColor = color
+    const body = this.player.children.find(child => child instanceof THREE.Mesh && child.geometry instanceof THREE.CapsuleGeometry)
+    if (body instanceof THREE.Mesh && body.material instanceof THREE.MeshStandardMaterial) body.material.color.set(color)
+    this.dormSave.save()
+  }
+
+  private renderProp(prop: { kind: DormPropKind; color: string; x: number; y: number; z: number; rotation: number }): void {
+    const material = new THREE.MeshStandardMaterial({ color: prop.color, roughness: 0.82 })
+    let geometry: THREE.BufferGeometry
+    switch (prop.kind) {
+      case 'poster': geometry = new THREE.BoxGeometry(0.9, 1.15, 0.06); break
+      case 'lamp': geometry = new THREE.CylinderGeometry(0.16, 0.22, 0.7, 8); break
+      case 'trophy': geometry = new THREE.ConeGeometry(0.24, 0.55, 8); break
+      case 'chair': geometry = new THREE.BoxGeometry(0.65, 0.85, 0.65); break
+      case 'plant': geometry = new THREE.IcosahedronGeometry(0.42, 1); break
+      case 'basketball-hoop': geometry = new THREE.TorusGeometry(0.34, 0.045, 6, 16); break
+    }
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.position.set(prop.x, prop.y, prop.z)
+    mesh.rotation.y = prop.rotation
+    if (prop.kind === 'basketball-hoop') mesh.rotation.x = Math.PI / 2
+    this.props.add(mesh)
   }
 
   private makeAvatar(color: string): THREE.Group {
