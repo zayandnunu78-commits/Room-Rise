@@ -31,3 +31,14 @@ The existing `game3d.save` local-storage schema is unchanged. Step 1 does not re
 - `src/main.ts`: startup orchestration and gamepad confirmation for Replay Boot.
 - `src/engine/audio.ts`: existing local Web Audio helper; no theme is bundled.
 - `public/images/`: supplied Room Rise icon, logo, generated launcher sizes, and fallback.
+
+
+## Dorm Room foundation (engine modules)
+
+The following reusable modules are now present on `step-3-social-hub`:
+
+- `src/engine/dorm-save.ts`: versioned local dorm preferences, up to three layouts, and bounded prop data. Solo is the default privacy mode. The chat tier is a data preference only; production chat access and age-appropriate restrictions must be enforced by trusted server-side systems.
+- `src/engine/teleport-audio.ts`: original procedural aim and arrival sounds. Call `unlock()` directly from a user gesture before playback on iOS Safari/WebView.
+- `src/engine/teleport-beam.ts`: reusable Three.js teleport arc and landing marker. The caller must provide a validated landing point from the real collision/floor system.
+
+These are foundation modules, not a finished Dorm Room scene. They are not yet wired into the boot UI, player movement, multiplayer, or avatar renderer, and device/build validation remains to be run.
