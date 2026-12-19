@@ -92,6 +92,7 @@ export class Ui {
   }
 
   navigate(x: number, y: number): void {
+    if (this.panel === 'hub') return
     const now = performance.now()
     if ((!x && !y) || now - this.lastDirectionAt < 190) return
     this.lastDirectionAt = now
