@@ -16,7 +16,6 @@ export class HubScene {
   private ballVelocity = new THREE.Vector3()
   private touchMove = new THREE.Vector2()
   private touchPad?: HTMLDivElement
-  private touchKnob?: HTMLDivElement
   private touchPointer = -1
   private pointerDown = false
   private lastX = 0
@@ -175,7 +174,6 @@ export class HubScene {
     action.addEventListener('click', event => { event.stopPropagation(); this.interact() })
     this.host.append(pad, action)
     this.touchPad = pad
-    this.touchKnob = knob
   }
 
   private label(text:string,x:number,y:number,z:number,w:number,h:number):void {
