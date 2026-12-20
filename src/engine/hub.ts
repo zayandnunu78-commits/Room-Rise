@@ -70,9 +70,52 @@ export class HubScene {
 
   visitDoor(index: number): void {
     const safeIndex = Math.max(0, Math.min(3, Math.trunc(index)))
+    this.playTeleportHum()
     this.pos.set(-8.25 + safeIndex * 5.5, 0, -12.6)
     this.yaw = 0
     this.pitch = 0
+  }
+
+  /** A short, original sci-fi teleport tone; it is not a recording from another game. */
+  private playTeleportHum(): void {
+    try {
+      const audio = new window.AudioContext()
+      const now = audio.currentTime
+      const master = audio.createGain()
+      const filter = audio.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(720, now)
+      filter.frequency.exponentialRampToValueAtTime(260, now + .62)
+      master.gain.setValueAtTime(.0001, now)
+      master.gain.exponentialRampToValueAtTime(.075, now + .07)
+      master.gain.exponentialRampToValueAtTime(.0001, now + .68)
+      filter.connect(master)
+      master.connect(audio.destination)
+
+      const tone = audio.createOscillator()
+      tone.type = 'sine'
+      tone.frequency.setValueAtTime(185, now)
+      tone.frequency.exponentialRampToValueAtTime(92, now + .64)
+      tone.connect(filter)
+      tone.onended = () => { void audio.close() }
+      tone.start(now)
+      tone.stop(now + .7)
+
+      const shimmer = audio.createOscillator()
+      const shimmerGain = audio.createGain()
+      shimmer.type = 'triangle'
+      shimmer.frequency.setValueAtTime(370, now)
+      shimmer.frequency.exponentialRampToValueAtTime(184, now + .58)
+      shimmerGain.gain.setValueAtTime(.0001, now)
+      shimmerGain.gain.exponentialRampToValueAtTime(.018, now + .06)
+      shimmerGain.gain.exponentialRampToValueAtTime(.0001, now + .58)
+      shimmer.connect(shimmerGain)
+      shimmerGain.connect(master)
+      shimmer.start(now)
+      shimmer.stop(now + .6)
+    } catch {
+      // Audio is optional; teleporting must still work if sound is unavailable.
+    }
   }
 
   setWatchMenuOpen(open: boolean): void { this.watchMenuOpen = open }
