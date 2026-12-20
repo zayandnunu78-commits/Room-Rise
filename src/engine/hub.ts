@@ -14,6 +14,10 @@ export class HubScene {
   private ball?: THREE.Mesh
   private held = false
   private ballVelocity = new THREE.Vector3()
+  private touchMove = new THREE.Vector2()
+  private touchPad?: HTMLDivElement
+  private touchKnob?: HTMLDivElement
+  private touchPointer = -1
   private pointerDown = false
   private lastX = 0
   private lastY = 0
@@ -35,6 +39,7 @@ export class HubScene {
     this.renderer.shadowMap.enabled = false
     this.renderer.domElement.className = 'hub-canvas'
     host.append(this.renderer.domElement)
+    this.createTouchControls()
     this.scene.background = new THREE.Color('#b9d8e5')
     this.scene.fog = new THREE.Fog('#b9d8e5', 34, 72)
     this.scene.add(new THREE.HemisphereLight(0xf3fbff, 0x73828a, 2.2))
@@ -55,6 +60,8 @@ export class HubScene {
     cancelAnimationFrame(this.raf); this.observer.disconnect()
     window.removeEventListener('keydown', this.onKeyDown); window.removeEventListener('keyup', this.onKeyUp)
     const c = this.renderer.domElement
+    this.touchPad?.remove()
+    this.touchMove.set(0, 0)
     c.removeEventListener('pointerdown', this.onPointerDown); c.removeEventListener('pointerup', this.onPointerUp)
     c.removeEventListener('pointercancel', this.onPointerUp); c.removeEventListener('pointermove', this.onPointerMove); c.removeEventListener('click', this.onClick)
     const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>()
@@ -82,7 +89,7 @@ export class HubScene {
     const basin=new THREE.Mesh(new THREE.CylinderGeometry(2.3,2.5,.22,12),mat('#82c7dc')); basin.position.set(0,.1,-1); this.scene.add(basin)
     const water=new THREE.Mesh(new THREE.CircleGeometry(1.9,20),new THREE.MeshBasicMaterial({color:'#67d3ee',transparent:true,opacity:.55})); water.rotation.x=-Math.PI/2; water.position.set(0,.23,-1); this.scene.add(water)
     const center=new THREE.Mesh(new THREE.CylinderGeometry(.28,.48,.6,8),mat('#eff8f4')); center.position.set(0,.42,-1); this.scene.add(center)
-    for(const x of [-15,15]) { box(x,2.75,-1,7,.32,9,'#d7e5e9'); box(x,3.15,3.45,7,.13,.16,'#a2c4d0'); box(x,1.5,7,5,.3,4,.3 as unknown as string) }
+    for(const x of [-15,15]) { box(x,2.75,-1,7,.32,9,'#d7e5e9'); box(x,3.15,3.45,7,.13,.16,'#a2c4d0'); box(x,1.5,7,5,.3,4,'#d7e5e9') }
     // stepped lounge seating and cafe counters
     for(const [x,z,c] of [[-7,0,'#78bbcc'],[-7,5,'#bea9d5'],[6,0,'#8dc4aa'],[6,5,'#e5b987']] as [number,number,string][]) {
       box(x,.34,z,2.5,.55,1,c); box(x,.84,z-.4,2.5,.8,.24,c); box(x,.18,z+1.4,1.15,.18,.85,'#d6e4e2')
@@ -111,6 +118,66 @@ export class HubScene {
     box(-5.8,1.45,7,3.3,3,.3,'#455b6a'); const mirror=new THREE.Mesh(new THREE.PlaneGeometry(2.65,2.55),new THREE.MeshBasicMaterial({color:'#bce8f2',transparent:true,opacity:.6}));mirror.position.set(-5.8,1.5,6.82);this.scene.add(mirror);box(-5.8,.1,7,2.4,.2,1.5,'#a8c6d0');this.label('MIRROR · YOUR AVATAR',-5.8,3.3,6.75,3.7,.36)
   }
 
+  private createTouchControls(): void {
+    this.host.style.position = 'relative'
+    const pad = document.createElement('div')
+    pad.setAttribute('aria-label', 'Movement joystick')
+    pad.setAttribute('role', 'group')
+    Object.assign(pad.style, {
+      position: 'absolute', left: 'max(18px, env(safe-area-inset-left))', bottom: 'max(22px, env(safe-area-inset-bottom))',
+      width: '116px', height: '116px', borderRadius: '50%', border: '2px solid rgba(255,255,255,.45)',
+      background: 'rgba(12,24,34,.32)', backdropFilter: 'blur(5px)', zIndex: '4', touchAction: 'none',
+      display: 'grid', placeItems: 'center', userSelect: 'none'
+    })
+    const knob = document.createElement('div')
+    Object.assign(knob.style, {
+      width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(245,250,255,.78)',
+      border: '2px solid rgba(255,255,255,.9)', boxShadow: '0 3px 12px rgba(0,0,0,.25)',
+      pointerEvents: 'none', transform: 'translate(0,0)'
+    })
+    pad.append(knob)
+    const update = (event: PointerEvent) => {
+      const rect = pad.getBoundingClientRect()
+      const dx = event.clientX - (rect.left + rect.width / 2)
+      const dy = event.clientY - (rect.top + rect.height / 2)
+      const radius = rect.width * .34
+      const length = Math.hypot(dx, dy)
+      const scale = length > radius ? radius / length : 1
+      const x = dx * scale, y = dy * scale
+      this.touchMove.set(x / radius, -y / radius)
+      knob.style.transform = `translate(${x}px,${y}px)`
+    }
+    pad.addEventListener('pointerdown', event => {
+      event.preventDefault()
+      this.touchPointer = event.pointerId
+      pad.setPointerCapture(event.pointerId)
+      update(event)
+    })
+    pad.addEventListener('pointermove', event => { if (event.pointerId === this.touchPointer) update(event) })
+    const release = (event: PointerEvent) => {
+      if (event.pointerId !== this.touchPointer) return
+      this.touchPointer = -1
+      this.touchMove.set(0, 0)
+      knob.style.transform = 'translate(0,0)'
+    }
+    pad.addEventListener('pointerup', release)
+    pad.addEventListener('pointercancel', release)
+    const action = document.createElement('button')
+    action.type = 'button'
+    action.textContent = 'TAP'
+    action.setAttribute('aria-label', 'Interact or pick up the ball')
+    Object.assign(action.style, {
+      position: 'absolute', right: 'max(20px, env(safe-area-inset-right))', bottom: 'max(30px, env(safe-area-inset-bottom))',
+      width: '68px', height: '68px', borderRadius: '50%', border: '2px solid rgba(255,255,255,.8)',
+      background: 'rgba(27,48,62,.72)', color: '#fff', font: '800 13px system-ui', letterSpacing: '.08em',
+      zIndex: '4', touchAction: 'manipulation', boxShadow: '0 4px 18px rgba(0,0,0,.25)'
+    })
+    action.addEventListener('click', event => { event.stopPropagation(); this.interact() })
+    this.host.append(pad, action)
+    this.touchPad = pad
+    this.touchKnob = knob
+  }
+
   private label(text:string,x:number,y:number,z:number,w:number,h:number):void {
     const canvas=document.createElement('canvas'); canvas.width=512;canvas.height=128;const c=canvas.getContext('2d')!;c.fillStyle='#243544';c.fillRect(0,0,512,128);c.fillStyle='#ffffff';c.font='bold 36px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(text,256,64,490)
     const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t,transparent:true,side:THREE.DoubleSide}));m.position.set(x,y,z);this.scene.add(m)
@@ -129,8 +196,8 @@ export class HubScene {
     if(this.watchMenuOpen){this.renderer.render(this.scene,this.camera);this.raf=requestAnimationFrame(this.frame);return}
     const lx=pad?.axes[2]??0,ly=pad?.axes[3]??0
     if(Math.abs(lx)>.12)this.yaw-=lx*2*dt;if(Math.abs(ly)>.12)this.pitch=THREE.MathUtils.clamp(this.pitch+ly*1.5*dt,-1,1)
-    const ix=(Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')))+(Math.abs(pad?.axes[0]??0)>.18?(pad!.axes[0]??0):0)
-    const iy=(Number(key('KeyW','ArrowUp'))-Number(key('KeyS','ArrowDown')))-(Math.abs(pad?.axes[1]??0)>.18?(pad!.axes[1]??0):0)
+    const ix=(Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')))+(Math.abs(pad?.axes[0]??0)>.18?(pad!.axes[0]??0):0)+this.touchMove.x
+    const iy=(Number(key('KeyW','ArrowUp'))-Number(key('KeyS','ArrowDown')))-(Math.abs(pad?.axes[1]??0)>.18?(pad!.axes[1]??0):0)+this.touchMove.y
     const forward=new THREE.Vector3(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),right=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw));const move=right.multiplyScalar(ix).add(forward.multiplyScalar(iy));if(move.lengthSq()>1)move.normalize();this.pos.addScaledVector(move,4.2*dt);this.pos.x=THREE.MathUtils.clamp(this.pos.x,-18,18);this.pos.z=THREE.MathUtils.clamp(this.pos.z,-15.5,15.5)
     if(this.held&&this.ball){this.ball.position.copy(this.camera.position).addScaledVector(forward,1).add(new THREE.Vector3(0,-.55,0))} else if(this.ball){this.ballVelocity.y-=9.8*dt;this.ball.position.addScaledVector(this.ballVelocity,dt);if(this.ball.position.y<.32){this.ball.position.y=.32;this.ballVelocity.y=Math.max(0,-this.ballVelocity.y*.48);this.ballVelocity.x*=.96;this.ballVelocity.z*=.96}}
 
