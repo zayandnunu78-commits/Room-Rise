@@ -118,6 +118,7 @@ export class HubScene {
   }
 
   private createTouchControls(): void {
+    if (!navigator.maxTouchPoints) return
     this.host.style.position = 'relative'
     const pad = document.createElement('div')
     pad.setAttribute('aria-label', 'Movement joystick')
