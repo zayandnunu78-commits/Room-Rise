@@ -3,6 +3,7 @@ import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
 import { AvatarModelStore } from '../engine/avatar-models'
+import { HubScene } from '../engine/hub'
 import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, type EmoteId, type NetEvent, type QuickChatId } from '../engine/net'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
@@ -26,6 +27,7 @@ export class Ui {
   private loadingTipTimer = 0
   private loadingTransitionTimer = 0
   private loadingProgressTimer = 0
+  private hub?: HubScene
 
   constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
@@ -128,7 +130,9 @@ export class Ui {
     const action = button.dataset.action
     if (action === 'mute') this.toggleMute()
     else if (action === 'replay') this.replay()
-    else if (action === 'play') this.beginLobbyLoading()
+    else if (action === 'play') this.enterHub()
+    else if (action === 'hub-online') this.beginLobbyLoading()
+    else if (action === 'hub-exit') this.exitHub()
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
@@ -306,6 +310,11 @@ export class Ui {
   }
 
   private beginLobbyLoading(): void {
+    this.hub?.dispose()
+    this.hub = undefined
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.remove('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.add('is-active')
+    this.root.dataset.activeScreen = 'menu'
     this.audio?.play('whoosh')
     const loading = this.root.querySelector<HTMLElement>('[data-screen="hub-loading"]')
     if (!loading) { this.openLobby(); return }
@@ -366,6 +375,26 @@ export class Ui {
         this.openLobby()
       }, 280)
     }, 1250)
+  }
+
+  private enterHub(): void {
+    this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.remove('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.add('is-active')
+    this.root.dataset.activeScreen = 'hub'
+    const host = this.root.querySelector<HTMLElement>('[data-role="hub-canvas"]')!
+    this.hub?.dispose()
+    try { this.hub = new HubScene(host) } catch (error) {
+      this.root.querySelector<HTMLElement>('[data-role="hub-error"]')!.textContent = `3D view unavailable: ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+
+  private exitHub(): void {
+    this.hub?.dispose()
+    this.hub = undefined
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.remove('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.add('is-active')
+    this.root.dataset.activeScreen = 'menu'
+    this.setPanel('main')
   }
 
   private openLobby(): void {
@@ -533,6 +562,7 @@ export class Ui {
       <p class="offline-note" data-role="offline-note"></p>
       <div class="avatar-upload-controls"><input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden><button class="secondary-button avatar-upload-button" data-action="upload-avatar" type="button" data-i18n="avatar.upload"></button><button class="text-button avatar-reset-button" data-action="reset-avatar" type="button" data-i18n="avatar.resetButton"></button><p class="avatar-upload-status" data-role="avatar-upload-status" role="status" aria-live="polite"></p><small class="avatar-upload-note" data-i18n="avatar.localOnly"></small></div>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
+      <button class="secondary-button" data-action="hub-online" type="button">Play Online / Room</button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
       <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>
       <small class="copyright" data-i18n="startup.copyright"></small>
@@ -572,13 +602,18 @@ export class Ui {
       <p class="offline-note" data-i18n="menu.lobbyNote"></p>
     </article>
   </section></main>
+  </section>
+  <section class="social-hub" data-screen="social-hub" aria-label="Social hub" aria-hidden="true">
+    <div class="hub-canvas-host" data-role="hub-canvas"></div>
+    <div class="hub-hud"><div class="hub-title"><strong>THE COMMONS</strong><span>W · A · S · D / arrows to walk · drag to look · E or tap to pick up / toss</span></div><div class="hub-actions"><button class="secondary-button" data-action="hub-online" type="button">Play Online / Room</button><button class="secondary-button" data-action="hub-exit" type="button">Return to menu</button></div><p class="hub-error" data-role="hub-error" role="status"></p></div>
+    <div class="hub-reticle" aria-hidden="true">+</div>
+  </section>
   <section class="screen screen-hub-loading" data-screen="hub-loading" aria-label="Loading lobby" aria-hidden="true">
     <div class="boot-wallpaper" aria-hidden="true"></div><div class="boot-vignette" aria-hidden="true"></div>
     <main class="hub-loading-card"><img src="/images/room-rise-logo.png" alt="Room Rise" class="hub-loading-logo"><p class="hub-loading-kicker">ROOM RISE</p><h1>Getting the lobby ready</h1>
       <p class="hub-loading-tip" data-role="loading-tip" aria-live="polite"></p>
       <div class="boot-progress-wrap"><div class="boot-progress-track" data-role="hub-progress" role="progressbar" aria-label="Loading lobby" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="boot-progress-fill"></span></div><div class="boot-progress-readout"><span class="boot-status" data-role="hub-loading-status" role="status" aria-live="polite">Preparing the room…</span><strong class="boot-percent" data-role="hub-percent">0%</strong></div></div>
     </main>
-  </section>
-</section>`
+  </section>`
   }
 }
