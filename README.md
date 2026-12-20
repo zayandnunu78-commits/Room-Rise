@@ -1,12 +1,28 @@
 # Room Rise
 
-## Current step: boot loader only
+Room Rise is an original, landscape-first social-play project. Its visual direction and activity layout are original; it is not a Rec Room modification.
 
-Step 1 is a clean, boot-only reset. Startup displays the owner's rainbow visor wallpaper, the Room Rise wordmark, a code-built rainbow progress bar, real device-task status, and a **Boot Complete (100%) — Ready for Step 2 (Account & Main Menu)** placeholder with Replay Boot. Account selection, age-tier screens, settings, the main menu and gameplay are deferred until the owner gives the Step 2 direction.
+## Current experience
 
-Progress comes from completed work on the device—not a timer: DOM mount and `document.fonts.ready`; logo/icon preload and a canvas-cached visor tile; Web Audio initialization and optional menu-theme decode; and creation of a WebGL context followed by shader compile/link. If `public/audio/menu-theme.mp3` is absent or cannot decode, the loader gracefully completes the audio milestone without claiming that music played. An actual WebGL initialization error remains visible as an incomplete boot rather than falsely showing 100%.
+After the device-progress boot sequence, players can use local profiles and enter **The Commons**, Room Rise's 3D social-hub prototype.
 
-The supplied image assets are `public/images/room-rise-icon.png` and `public/images/room-rise-logo.png`. The icon is also used for generated PWA, Apple touch, and Xbox launcher art; the wordmark has an SVG fallback. The logo asset is ready for the Step 2 account/menu card. No menu track has been added.
+The Commons currently includes:
+- A central fountain and open atrium as the main meeting landmark.
+- A café and lounge seating for a relaxed hangout area.
+- Four activity gates: Court, Creative Lab, Puzzle Garden, and Open Mic.
+- A basketball practice corner with a ball that can be picked up and tossed.
+- An upper overlook, welcome board, and avatar mirror station.
+- A watch menu for the locker, activity doors, settings, and returning to the main menu.
+
+The hub is a local 3D walkthrough prototype. It does not currently show networked players inside the plaza. The separate online-room flow supports room creation/joining, real connected-player lists, allowlisted quick chat, and emotes when its WebSocket service is reachable. Do not treat the local hub as proof of live plaza matchmaking.
+
+## Controls
+
+- **Keyboard:** WASD or arrow keys to move; drag the view with the mouse; E or Space to interact.
+- **Touch devices:** use the on-screen joystick to move, drag the scene to look around, and tap TAP to interact.
+- **Gamepad:** left stick to move, right stick to look, and the menu/watch controls shown in-game.
+
+## Development
 
 ```bash
 pnpm install
@@ -14,20 +30,24 @@ pnpm dev       # local development preview
 pnpm typecheck # TypeScript validation
 pnpm test      # unit, save compatibility, input, and localization tests
 pnpm build     # production build and size report
-pnpm smoke     # browser test after build: real boot, WebGL, layout, replay
-pnpm start     # separate Node WebSocket prototype in server/
+pnpm smoke     # browser test after build
+pnpm start     # separate Node WebSocket service
 ```
 
-## Boundaries and retained projects
+## Product boundaries
 
-The existing `game3d.save` local-storage schema is unchanged. Step 1 does not read or erase existing saved preferences/records. Server code is separate and is not evidence that account login, age verification, online lobbies, or cross-play work in the client.
+- Profiles and avatar choices are stored locally on the current device.
+- Age-tier choices are editable labels, not age verification or an official rating.
+- The online-room service is separate from the 3D Commons scene.
+- The project does not claim voice chat, free-text chat, or networked player presence in the plaza.
+- Preserve the existing `game3d.save` data format and the separate server, Cloudflare Worker, iOS, and Xbox scaffolding.
+- A web build does not by itself produce a signed iOS IPA or Xbox MSIX.
 
-`server/` and the Cloudflare Worker scaffold remain separate. `ios/` keeps its SwiftUI/WKWebView host and build workflow, with supported device orientations restricted to landscape. The PWA manifest requests landscape orientation where supported; mobile browsers may restrict orientation locking to an installed/fullscreen context. `xbox/` retains the UWP/WebView2 host, MSIX packaging workflow, and Xbox target declarations, with landscape rotation preference and updated Room Rise launcher artwork. This web build does not produce a signed IPA or MSIX.
+## Key files
 
-## Project files
-
-- `src/engine/boot-loader.ts`: device-dependent progress tasks and shader warmup.
-- `src/ui/ui.ts`: boot display and replayable completion placeholder only.
-- `src/main.ts`: startup orchestration and gamepad confirmation for Replay Boot.
-- `src/engine/audio.ts`: existing local Web Audio helper; no theme is bundled.
-- `public/images/`: supplied Room Rise icon, logo, generated launcher sizes, and fallback.
+- `src/engine/boot-loader.ts`: device-dependent boot progress and renderer warmup.
+- `src/engine/hub.ts`: The Commons 3D environment, movement, touch controls, and interactions.
+- `src/ui/ui.ts`: menus, local profiles, hub panels, activity doors, and online-room UI.
+- `src/engine/net.ts`: WebSocket room client, quick chat, and emotes.
+- `src/engine/avatar.ts`: avatar preview and custom model handling.
+- `public/images/`: Room Rise icon, logo, and related artwork.
