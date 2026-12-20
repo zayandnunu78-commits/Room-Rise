@@ -18,14 +18,16 @@ export class HubScene {
   private lastX = 0
   private lastY = 0
   private last = 0
-  private readonly onKeyDown = (e: KeyboardEvent) => { this.keys.add(e.code); if (e.code === 'KeyE' || e.code === 'Space') this.interact(); if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault() }
+  private watchButtonDown = false
+  private watchMenuOpen = false
+  private readonly onKeyDown = (e: KeyboardEvent) => { this.keys.add(e.code); if (e.code === 'KeyE' || e.code === 'Space') this.interact(); if (e.code === 'KeyM' || e.code === 'Tab') { e.preventDefault(); this.onOpenWatch() } if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault() }
   private readonly onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code)
   private readonly onPointerDown = (e: PointerEvent) => { this.pointerDown = true; this.lastX = e.clientX; this.lastY = e.clientY; this.renderer.domElement.setPointerCapture(e.pointerId) }
   private readonly onPointerUp = () => { this.pointerDown = false }
   private readonly onPointerMove = (e: PointerEvent) => { if (!this.pointerDown) return; this.yaw -= (e.clientX - this.lastX) * .004; this.pitch = THREE.MathUtils.clamp(this.pitch - (e.clientY - this.lastY) * .003, -1, 1); this.lastX = e.clientX; this.lastY = e.clientY }
   private readonly onClick = () => this.interact()
 
-  constructor(private host: HTMLElement) {
+  constructor(private host: HTMLElement, private readonly onOpenWatch: () => void = () => undefined) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25))
     this.renderer.setSize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
@@ -59,6 +61,15 @@ export class HubScene {
     this.scene.traverse(o => { if (o instanceof THREE.Mesh) { geometries.add(o.geometry); for (const m of Array.isArray(o.material) ? o.material : [o.material]) { materials.add(m); for (const value of Object.values(m)) if (value instanceof THREE.Texture) value.dispose() } } })
     geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); this.renderer.dispose(); c.remove()
   }
+
+  visitDoor(index: number): void {
+    const safeIndex = Math.max(0, Math.min(3, Math.trunc(index)))
+    this.pos.set(-8.25 + safeIndex * 5.5, 0, -12.6)
+    this.yaw = 0
+    this.pitch = 0
+  }
+
+  setWatchMenuOpen(open: boolean): void { this.watchMenuOpen = open }
 
   private build(): void {
     const mat = (color: string, roughness = .88) => new THREE.MeshStandardMaterial({ color, roughness })
@@ -112,6 +123,10 @@ export class HubScene {
   private frame=(now:number):void=>{
     const dt=Math.min(.04,(now-this.last)/1000);this.last=now
     const pad=navigator.getGamepads?.().find(p=>p?.connected);const key=(...names:string[])=>names.some(n=>this.keys.has(n))
+    const watchDown=Boolean(pad?.buttons[3]?.pressed)
+    if(watchDown&&!this.watchButtonDown)this.onOpenWatch()
+    this.watchButtonDown=watchDown
+    if(this.watchMenuOpen){this.renderer.render(this.scene,this.camera);this.raf=requestAnimationFrame(this.frame);return}
     const lx=pad?.axes[2]??0,ly=pad?.axes[3]??0
     if(Math.abs(lx)>.12)this.yaw-=lx*2*dt;if(Math.abs(ly)>.12)this.pitch=THREE.MathUtils.clamp(this.pitch+ly*1.5*dt,-1,1)
     const ix=(Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')))+(Math.abs(pad?.axes[0]??0)>.18?(pad!.axes[0]??0):0)

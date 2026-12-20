@@ -8,10 +8,19 @@ import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, t
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
 type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
+type HubPanel = 'closed' | 'watch' | 'locker' | 'doors' | 'activity' | 'settings'
+const HUB_DOORS = [
+  { id: 'court', title: 'door.court.title', description: 'door.court.description' },
+  { id: 'creative', title: 'door.creative.title', description: 'door.creative.description' },
+  { id: 'puzzle', title: 'door.puzzle.title', description: 'door.puzzle.description' },
+  { id: 'open-mic', title: 'door.openMic.title', description: 'door.openMic.description' },
+]
 
 export class Ui {
-  screen: 'boot' | 'menu' = 'boot'
+  screen: 'boot' | 'menu' | 'hub' = 'boot'
   private panel: Panel = 'main'
+  private hubPanel: HubPanel = 'closed'
+  private selectedDoor = 0
   private createOrigin: 'main' | 'switch' = 'main'
   private avatar?: Avatar
   private audio?: Audio
@@ -21,6 +30,7 @@ export class Ui {
   private focusAt = 0
   private lastDirectionAt = 0
   private readonly root: HTMLElement
+  private avatarHostHome?: HTMLElement
   private readonly avatarModels = new AvatarModelStore()
   private readonly net = new RoomClient()
   private lobbyMessage = ''
@@ -32,6 +42,7 @@ export class Ui {
   constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
+    this.avatarHostHome = this.root.querySelector<HTMLElement>('#avatar-host')?.parentElement ?? undefined
     this.root.addEventListener('click', event => { void this.onClick(event) })
     this.root.addEventListener('input', event => this.onInput(event))
     this.root.addEventListener('change', event => { void this.onChange(event) })
@@ -95,10 +106,13 @@ export class Ui {
   }
 
   navigate(x: number, y: number): void {
+    if (this.screen === 'hub' && this.hubPanel === 'closed') return
+    if (this.screen !== 'menu' && this.screen !== 'hub') return
     const now = performance.now()
     if ((!x && !y) || now - this.lastDirectionAt < 190) return
     this.lastDirectionAt = now
-    const all = this.activePanel()?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    const scope = this.screen === 'hub' ? this.root.querySelector<HTMLElement>(`[data-hub-panel="${this.hubPanel}"]`) : this.activePanel()
+    const all = scope?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
     const items = all ? Array.from(all).filter(item => !item.closest('[hidden]')) : []
     if (!items.length) return
     const current = items.indexOf(document.activeElement as HTMLElement)
@@ -108,12 +122,18 @@ export class Ui {
   }
 
   confirmFocused(): void {
-    if (this.screen !== 'menu') return
+    if (this.screen !== 'menu' && !(this.screen === 'hub' && this.hubPanel !== 'closed')) return
     const active = document.activeElement
     if (active instanceof HTMLButtonElement) active.click()
   }
 
   goBack(): void {
+    if (this.screen === 'hub') {
+      if (this.hubPanel === 'closed') this.setHubPanel('watch')
+      else if (this.hubPanel === 'watch') this.setHubPanel('closed')
+      else this.setHubPanel('watch')
+      return
+    }
     if (this.screen !== 'menu') return
     if (this.panel === 'lobby') { this.net.leave(); this.setPanel('main') }
     else if (this.panel === 'pin') this.setPanel('switch')
@@ -123,6 +143,7 @@ export class Ui {
 
   private async onClick(event: Event): Promise<void> {
     const target = event.target as HTMLElement
+    if (target.classList.contains('hub-watch-shade')) { this.setHubPanel('closed'); return }
     const button = target.closest<HTMLElement>('[data-action]')
     if (!button) return
     this.audio?.unlock()
@@ -133,6 +154,14 @@ export class Ui {
     else if (action === 'play') this.enterHub()
     else if (action === 'hub-online') this.beginLobbyLoading()
     else if (action === 'hub-exit') this.exitHub()
+    else if (action === 'hub-watch') this.openHubWatch()
+    else if (action === 'hub-locker') this.setHubPanel('locker')
+    else if (action === 'hub-doors') this.setHubPanel('doors')
+    else if (action === 'hub-settings') this.setHubPanel('settings')
+    else if (action === 'hub-close') this.setHubPanel('closed')
+    else if (action === 'hub-back') this.setHubPanel('watch')
+    else if (action === 'hub-door-select') { this.selectedDoor = Number(button.dataset.doorIndex) || 0; this.renderDoorDetails(); this.setHubPanel('activity') }
+    else if (action === 'hub-door-enter') { this.hub?.visitDoor(this.selectedDoor); this.setHubPanel('closed') }
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
@@ -282,7 +311,7 @@ export class Ui {
 
   private refreshProfile(): void {
     const profile = this.profiles.active
-    this.root.querySelector<HTMLElement>('[data-role="active-name"]')!.textContent = profile ? `@${profile.username}` : this.i18n.t('profile.noActive')
+    for (const name of this.root.querySelectorAll<HTMLElement>('[data-role="active-name"], [data-role="locker-profile-name"]')) name.textContent = profile ? `@${profile.username}` : this.i18n.t('profile.noActive')
     this.root.querySelector<HTMLElement>('[data-role="active-tier"]')!.textContent = profile ? this.i18n.t(`tier.${profile.tier}`) : this.i18n.t('profile.local')
     this.root.querySelector<HTMLElement>('[data-role="offline-note"]')!.textContent = this.i18n.t('profile.offlineNote')
     this.avatar?.setUsername(profile?.username ?? 'RoomRise')
@@ -312,7 +341,10 @@ export class Ui {
   private beginLobbyLoading(): void {
     this.hub?.dispose()
     this.hub = undefined
+    this.screen = 'menu'
+    this.setHubPanel('closed')
     this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.remove('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.setAttribute('aria-hidden', 'true')
     this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.add('is-active')
     this.root.dataset.activeScreen = 'menu'
     this.audio?.play('whoosh')
@@ -380,10 +412,13 @@ export class Ui {
   private enterHub(): void {
     this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.remove('is-active')
     this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.add('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.setAttribute('aria-hidden', 'false')
     this.root.dataset.activeScreen = 'hub'
+    this.screen = 'hub'
+    this.setHubPanel('closed')
     const host = this.root.querySelector<HTMLElement>('[data-role="hub-canvas"]')!
     this.hub?.dispose()
-    try { this.hub = new HubScene(host) } catch (error) {
+    try { this.hub = new HubScene(host, () => this.openHubWatch()) } catch (error) {
       this.root.querySelector<HTMLElement>('[data-role="hub-error"]')!.textContent = `3D view unavailable: ${error instanceof Error ? error.message : String(error)}`
     }
   }
@@ -391,7 +426,10 @@ export class Ui {
   private exitHub(): void {
     this.hub?.dispose()
     this.hub = undefined
+    this.screen = 'menu'
+    this.setHubPanel('closed')
     this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.remove('is-active')
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.setAttribute('aria-hidden', 'true')
     this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.add('is-active')
     this.root.dataset.activeScreen = 'menu'
     this.setPanel('main')
@@ -530,12 +568,46 @@ export class Ui {
 
   private activePanel(): HTMLElement | null { return this.root.querySelector<HTMLElement>(`[data-panel="${this.panel}"]`) }
 
+  private openHubWatch(): void { if (this.screen === 'hub') this.setHubPanel('watch') }
+
+  private setHubPanel(panel: HubPanel): void {
+    this.hubPanel = panel
+    this.hub?.setWatchMenuOpen(panel !== 'closed')
+    const avatarHost = this.root.querySelector<HTMLElement>('#avatar-host')
+    const lockerPreview = this.root.querySelector<HTMLElement>('.locker-avatar-preview')
+    if (panel === 'locker' && avatarHost && lockerPreview) lockerPreview.append(avatarHost)
+    else if (this.avatarHostHome && avatarHost && avatarHost.parentElement !== this.avatarHostHome) this.avatarHostHome.prepend(avatarHost)
+    this.root.querySelector<HTMLElement>('[data-screen="social-hub"]')?.classList.toggle('hub-menu-open', panel !== 'closed')
+    for (const element of this.root.querySelectorAll<HTMLElement>('[data-hub-panel]')) {
+      const active = element.dataset.hubPanel === panel
+      element.classList.toggle('is-active', active)
+      element.setAttribute('aria-hidden', String(!active))
+    }
+    this.root.dataset.activeHubPanel = panel
+    this.refreshProfile()
+    this.renderDoorDetails()
+    if (panel !== 'closed') this.root.querySelector<HTMLElement>(`[data-hub-panel="${panel}"] button:not([disabled]), [data-hub-panel="${panel}"] input:not([disabled])`)?.focus({ preventScroll: true })
+  }
+
+  private renderDoorDetails(): void {
+    const door = HUB_DOORS[this.selectedDoor] ?? HUB_DOORS[0]
+    const title = this.root.querySelector<HTMLElement>('[data-role="door-title"]')
+    const description = this.root.querySelector<HTMLElement>('[data-role="door-description"]')
+    if (title) title.textContent = this.i18n.t(door.title)
+    if (description) description.textContent = this.i18n.t(door.description)
+  }
+
+  private hubDoorButtons(): string {
+    return HUB_DOORS.map((door, index) => `<button class="hub-door-row" data-action="hub-door-select" data-door-index="${index}" type="button"><span class="hub-door-number">0${index + 1}</span><span class="hub-door-copy"><strong data-i18n="${door.title}"></strong><small data-i18n="${door.description}"></small></span><span class="hub-door-arrow" aria-hidden="true">›</span></button>`).join('')
+  }
+
   private translate(): void {
     for (const element of this.root.querySelectorAll<HTMLElement>('[data-i18n]')) element.textContent = this.i18n.t(element.dataset.i18n!)
     document.title = this.i18n.t('game.title')
     this.refreshProfile()
     this.updateMuteButton()
     this.renderLobby()
+    this.renderDoorDetails()
   }
 
   private template(): string {
@@ -560,7 +632,7 @@ export class Ui {
       <p class="local-label" data-i18n="profile.local"></p>
       <h1 class="active-name" data-role="active-name"></h1><span class="tier-pill" data-role="active-tier"></span>
       <p class="offline-note" data-role="offline-note"></p>
-      <div class="avatar-upload-controls"><input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden><button class="secondary-button avatar-upload-button" data-action="upload-avatar" type="button" data-i18n="avatar.upload"></button><button class="text-button avatar-reset-button" data-action="reset-avatar" type="button" data-i18n="avatar.resetButton"></button><p class="avatar-upload-status" data-role="avatar-upload-status" role="status" aria-live="polite"></p><small class="avatar-upload-note" data-i18n="avatar.localOnly"></small></div>
+      <input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
       <button class="secondary-button" data-action="hub-online" type="button">Play Online / Room</button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
@@ -605,8 +677,38 @@ export class Ui {
   </section>
   <section class="social-hub" data-screen="social-hub" aria-label="Social hub" aria-hidden="true">
     <div class="hub-canvas-host" data-role="hub-canvas"></div>
-    <div class="hub-hud"><div class="hub-title"><strong>THE COMMONS</strong><span>W · A · S · D / arrows to walk · drag to look · E or tap to pick up / toss</span></div><div class="hub-actions"><button class="secondary-button" data-action="hub-online" type="button">Play Online / Room</button><button class="secondary-button" data-action="hub-exit" type="button">Return to menu</button></div><p class="hub-error" data-role="hub-error" role="status"></p></div>
+    <div class="hub-hud"><div class="hub-title"><strong>THE COMMONS</strong><span data-i18n="hub.controls"></span></div><div class="hub-actions"><button class="secondary-button" data-action="hub-watch" type="button" data-i18n="watch.open"></button><button class="secondary-button" data-action="hub-online" type="button" data-i18n="watch.online"></button><button class="secondary-button" data-action="hub-exit" type="button" data-i18n="watch.returnMenu"></button></div><p class="hub-error" data-role="hub-error" role="status"></p></div>
     <div class="hub-reticle" aria-hidden="true">+</div>
+    <div class="hub-watch-shade" aria-hidden="true"></div>
+    <section class="hub-watch-panel watch-menu" data-hub-panel="watch" aria-hidden="true" aria-label="Room Rise watch menu">
+      <header class="watch-heading"><div><span class="watch-mark">RR</span><div><p class="watch-eyebrow" data-i18n="watch.brand"></p><h2 data-i18n="watch.title"></h2></div></div><button class="icon-button" data-action="hub-close" type="button" data-i18n="watch.close" aria-label="Close watch menu"></button></header>
+      <p class="watch-subtitle" data-i18n="watch.subtitle"></p>
+      <button class="watch-action" data-action="hub-locker" type="button"><span class="watch-icon">◉</span><span><strong data-i18n="watch.locker"></strong><small data-i18n="watch.lockerHint"></small></span><b>›</b></button>
+      <button class="watch-action" data-action="hub-doors" type="button"><span class="watch-icon">▣</span><span><strong data-i18n="watch.doors"></strong><small data-i18n="watch.doorsHint"></small></span><b>›</b></button>
+      <button class="watch-action" data-action="hub-online" type="button"><span class="watch-icon">◎</span><span><strong data-i18n="watch.online"></strong><small data-i18n="watch.onlineHint"></small></span><b>›</b></button>
+      <button class="watch-action" data-action="hub-settings" type="button"><span class="watch-icon">⚙</span><span><strong data-i18n="watch.settings"></strong><small data-i18n="watch.settingsHint"></small></span><b>›</b></button>
+      <button class="watch-action watch-leave" data-action="hub-exit" type="button"><span class="watch-icon">↩</span><span><strong data-i18n="watch.returnMenu"></strong><small data-i18n="watch.returnHint"></small></span><b>›</b></button>
+      <button class="watch-return" data-action="hub-close" type="button" data-i18n="watch.backToHub"></button>
+      <small class="watch-controls" data-i18n="watch.inputHint"></small>
+    </section>
+    <section class="hub-watch-panel" data-hub-panel="locker" aria-hidden="true" aria-label="Locker room">
+      <header class="watch-heading"><button class="icon-button" data-action="hub-back" type="button" aria-label="Back">‹</button><div><p class="watch-eyebrow" data-i18n="watch.brand"></p><h2 data-i18n="locker.title"></h2></div><span></span></header>
+      <p class="watch-subtitle" data-i18n="locker.intro"></p><div class="locker-mirror"><div class="locker-avatar-preview"></div><strong data-role="locker-profile-name"></strong><small data-i18n="locker.mirror"></small></div>
+      <div class="avatar-upload-controls"><button class="secondary-button avatar-upload-button" data-action="upload-avatar" type="button" data-i18n="avatar.upload"></button><button class="text-button avatar-reset-button" data-action="reset-avatar" type="button" data-i18n="avatar.resetButton"></button><p class="avatar-upload-status" data-role="avatar-upload-status" role="status" aria-live="polite"></p><small class="avatar-upload-note" data-i18n="avatar.localOnly"></small></div>
+      <p class="locker-note" data-i18n="locker.scope"></p>
+    </section>
+    <section class="hub-watch-panel" data-hub-panel="doors" aria-hidden="true" aria-label="Activity doors">
+      <header class="watch-heading"><button class="icon-button" data-action="hub-back" type="button" aria-label="Back">‹</button><div><p class="watch-eyebrow" data-i18n="watch.brand"></p><h2 data-i18n="doors.title"></h2></div><span></span></header>
+      <p class="watch-subtitle" data-i18n="doors.intro"></p><div class="hub-door-list">${this.hubDoorButtons()}</div><p class="locker-note" data-i18n="doors.prototype"></p>
+    </section>
+    <section class="hub-watch-panel" data-hub-panel="activity" aria-hidden="true" aria-label="Activity door details">
+      <header class="watch-heading"><button class="icon-button" data-action="hub-back" type="button" aria-label="Back">‹</button><div><p class="watch-eyebrow" data-i18n="watch.brand"></p><h2 data-role="door-title"></h2></div><span></span></header>
+      <p class="watch-subtitle" data-role="door-description"></p><div class="door-preview-badge" data-i18n="doors.previewBadge"></div><p class="locker-note" data-i18n="doors.prototype"></p><button class="primary-button" data-action="hub-door-enter" type="button" data-i18n="doors.visit"></button>
+    </section>
+    <section class="hub-watch-panel" data-hub-panel="settings" aria-hidden="true" aria-label="Settings and controls">
+      <header class="watch-heading"><button class="icon-button" data-action="hub-back" type="button" aria-label="Back">‹</button><div><p class="watch-eyebrow" data-i18n="watch.brand"></p><h2 data-i18n="watch.settings"></h2></div><span></span></header>
+      <p class="watch-subtitle" data-i18n="settings.intro"></p><ul class="hub-settings-list"><li data-i18n="settings.move"></li><li data-i18n="settings.look"></li><li data-i18n="settings.interact"></li><li data-i18n="settings.watch"></li></ul><button class="watch-return" data-action="hub-close" type="button" data-i18n="watch.backToHub"></button>
+    </section>
   </section>
   <section class="screen screen-hub-loading" data-screen="hub-loading" aria-label="Loading lobby" aria-hidden="true">
     <div class="boot-wallpaper" aria-hidden="true"></div><div class="boot-vignette" aria-hidden="true"></div>
