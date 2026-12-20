@@ -76,43 +76,17 @@ export class HubScene {
     this.pitch = 0
   }
 
-  /** A short, original sci-fi teleport tone; it is not a recording from another game. */
+  /** Play the original WAV asset when an activity door teleports the player. */
+  private teleportHum?: HTMLAudioElement
   private playTeleportHum(): void {
     try {
-      const audio = new window.AudioContext()
-      const now = audio.currentTime
-      const master = audio.createGain()
-      const filter = audio.createBiquadFilter()
-      filter.type = 'lowpass'
-      filter.frequency.setValueAtTime(720, now)
-      filter.frequency.exponentialRampToValueAtTime(260, now + .62)
-      master.gain.setValueAtTime(.0001, now)
-      master.gain.exponentialRampToValueAtTime(.075, now + .07)
-      master.gain.exponentialRampToValueAtTime(.0001, now + .68)
-      filter.connect(master)
-      master.connect(audio.destination)
-
-      const tone = audio.createOscillator()
-      tone.type = 'sine'
-      tone.frequency.setValueAtTime(185, now)
-      tone.frequency.exponentialRampToValueAtTime(92, now + .64)
-      tone.connect(filter)
-      tone.onended = () => { void audio.close() }
-      tone.start(now)
-      tone.stop(now + .7)
-
-      const shimmer = audio.createOscillator()
-      const shimmerGain = audio.createGain()
-      shimmer.type = 'triangle'
-      shimmer.frequency.setValueAtTime(370, now)
-      shimmer.frequency.exponentialRampToValueAtTime(184, now + .58)
-      shimmerGain.gain.setValueAtTime(.0001, now)
-      shimmerGain.gain.exponentialRampToValueAtTime(.018, now + .06)
-      shimmerGain.gain.exponentialRampToValueAtTime(.0001, now + .58)
-      shimmer.connect(shimmerGain)
-      shimmerGain.connect(master)
-      shimmer.start(now)
-      shimmer.stop(now + .6)
+      if (!this.teleportHum) {
+        this.teleportHum = new Audio('/audio/teleport-hum.wav')
+        this.teleportHum.preload = 'auto'
+        this.teleportHum.volume = .65
+      }
+      this.teleportHum.currentTime = 0
+      void this.teleportHum.play().catch(() => undefined)
     } catch {
       // Audio is optional; teleporting must still work if sound is unavailable.
     }
