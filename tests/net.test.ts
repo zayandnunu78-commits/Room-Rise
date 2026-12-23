@@ -34,6 +34,16 @@ describe('RoomClient', () => {
     expect(normalizeRoomCode(' ab-c12 3x ')).toBe('ABC123')
   })
 
+  it('joins a public age-tier lobby through matchmaking on Play', () => {
+    const { client, sockets, events } = setup()
+    client.playOnline('Zay', 'youth')
+    sockets[0].open()
+    expect(sockets[0].sent[0]).toMatchObject({ type: 'matchmaking.play', username: 'Zay', ageTier: 'youth' })
+    sockets[0].push({ type: 'room.joined', roomCode: 'ABC123', playerId: 'p1', lobbyType: 'public', lobbyStatus: 'waiting-for-players', maxPlayers: 16, players: [{ id: 'p1', username: 'Zay', ageTier: 'youth', outfit: { color: '#168bdf' }, revision: 0 }] })
+    expect(client.status).toBe('in-room')
+    expect(events.at(-1)).toMatchObject({ type: 'room', lobbyType: 'public', lobbyStatus: 'waiting-for-players', maxPlayers: 16 })
+  })
+
   it('creates a room once connected and tracks players, chat, and leaving', () => {
     const { client, sockets, events } = setup()
     client.createRoom('Zay', 'standard')

@@ -6,7 +6,7 @@ const PORT = Number(process.env.PORT ?? 10000)
 const HOST = process.env.HOST ?? '0.0.0.0'
 const WS_PATH = process.env.WS_PATH ?? '/ws'
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 500)
-const MAX_PLAYERS_PER_ROOM = Number(process.env.MAX_PLAYERS_PER_ROOM ?? 12)
+const MAX_PLAYERS_PER_ROOM = Number(process.env.MAX_PLAYERS_PER_ROOM ?? 16)
 const MAX_MESSAGE_BYTES = 8 * 1024
 const CLIENT_MESSAGES_PER_SECOND = 30
 const HEARTBEAT_MS = 25_000
@@ -84,13 +84,19 @@ function roomCode() {
   return Array.from(randomBytes(6), b => alphabet[b % alphabet.length]).join('')
 }
 
-function createRoom() {
+function createRoom(ageTier, visibility = 'private') {
   if (rooms.size >= MAX_ROOMS) return null
   let code
   do { code = roomCode() } while (rooms.has(code))
-  const room = { code, players: new Map(), createdAt: Date.now() }
+  const room = { code, ageTier, visibility, players: new Map(), createdAt: Date.now() }
   rooms.set(code, room)
   return room
+}
+
+function findPublicLobby(ageTier) {
+  return [...rooms.values()]
+    .filter(room => room.visibility === 'public' && room.ageTier === ageTier && room.players.size < MAX_PLAYERS_PER_ROOM)
+    .sort((a, b) => a.createdAt - b.createdAt)[0] ?? null
 }
 
 function fail(ws, code, message) {
@@ -109,7 +115,7 @@ function parseMessage(data) {
 
 const httpServer = createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/health' || req.url === '/healthz')) {
-    const body = JSON.stringify({ ok: true, service: 'roomrise-realtime', protocol: 'roomrise-ws-v1', rooms: rooms.size })
+    const body = JSON.stringify({ ok: true, service: 'roomrise-realtime', protocol: 'roomrise-ws-v1', rooms: rooms.size, publicLobbies: [...rooms.values()].filter(room => room.visibility === 'public').length })
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     res.end(body)
     return
@@ -170,7 +176,7 @@ wss.on('connection', ws => {
       return
     }
 
-    if (message.type === 'room.create' || message.type === 'room.join') {
+    if (message.type === 'matchmaking.play' || message.type === 'room.create' || message.type === 'room.join') {
       if (ws.room) { fail(ws, 'ALREADY_IN_ROOM', 'Leave the current room before joining another.'); return }
       const ageTier = message.ageTier
       // Under-9 mode is explicitly offline-safe and is never admitted to online rooms.
@@ -183,13 +189,17 @@ wss.on('connection', ws => {
         return
       }
       let room
-      if (message.type === 'room.create') {
-        room = createRoom()
+      if (message.type === 'matchmaking.play') {
+        room = findPublicLobby(ageTier) ?? createRoom(ageTier, 'public')
+        if (!room) { fail(ws, 'SERVER_FULL', 'Lobby capacity is temporarily full.'); return }
+      } else if (message.type === 'room.create') {
+        room = createRoom(ageTier, 'private')
         if (!room) { fail(ws, 'SERVER_FULL', 'Room capacity is temporarily full.'); return }
       } else {
         const code = safeString(message.roomCode, 8).toUpperCase()
         room = rooms.get(code)
         if (!room) { fail(ws, 'ROOM_NOT_FOUND', 'That room code is not active.'); return }
+        if (room.ageTier !== ageTier) { fail(ws, 'AGE_TIER_MISMATCH', 'This lobby is reserved for a different age tier.'); return }
       }
       if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
         if (message.type === 'room.create') rooms.delete(room.code)
@@ -211,7 +221,7 @@ wss.on('connection', ws => {
       room.players.set(id, player)
       ws.room = room
       ws.playerId = id
-      send(ws, 'room.joined', { roomCode: room.code, playerId: id, players: snapshot(room) })
+      send(ws, 'room.joined', { roomCode: room.code, playerId: id, players: snapshot(room), lobbyType: room.visibility, lobbyStatus: room.players.size === 1 ? 'waiting-for-players' : 'players-present', maxPlayers: MAX_PLAYERS_PER_ROOM })
       broadcast(room, 'player.joined', { player: publicPlayer(player) }, id)
       return
     }

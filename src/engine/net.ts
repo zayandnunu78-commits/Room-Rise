@@ -15,7 +15,7 @@ export type RemotePlayer = { id: string; username: string; ageTier: ServerTier; 
 export type NetStatus = 'idle' | 'connecting' | 'connected' | 'in-room' | 'closed'
 export type NetEvent =
   | { type: 'status'; status: NetStatus }
-  | { type: 'room'; roomCode: string; selfId: string; players: RemotePlayer[] }
+  | { type: 'room'; roomCode: string; selfId: string; players: RemotePlayer[]; lobbyType: 'public' | 'private'; lobbyStatus: 'waiting-for-players' | 'players-present'; maxPlayers: number }
   | { type: 'players'; players: RemotePlayer[] }
   | { type: 'chat'; playerId: string; id: string }
   | { type: 'emote'; playerId: string; id: string }
@@ -68,6 +68,10 @@ export class RoomClient {
 
   createRoom(username: string, tier: ServerTier): void {
     this.join({ type: 'room.create', username, ageTier: tier, outfit: this.outfit(username) })
+  }
+
+  playOnline(username: string, tier: ServerTier): void {
+    this.join({ type: 'matchmaking.play', username, ageTier: tier, outfit: this.outfit(username) })
   }
 
   joinRoom(code: string, username: string, tier: ServerTier): void {
@@ -144,7 +148,12 @@ export class RoomClient {
         for (const player of (message.players as RemotePlayer[] | undefined) ?? []) this.players.set(player.id, player)
         this.revision = 0
         this.setStatus('in-room')
-        this.emit({ type: 'room', roomCode: this.roomCode, selfId: this.selfId, players: this.list() })
+        this.emit({
+          type: 'room', roomCode: this.roomCode, selfId: this.selfId, players: this.list(),
+          lobbyType: message.lobbyType === 'public' ? 'public' : 'private',
+          lobbyStatus: message.lobbyStatus === 'waiting-for-players' ? 'waiting-for-players' : 'players-present',
+          maxPlayers: Number.isSafeInteger(message.maxPlayers) ? Number(message.maxPlayers) : 16,
+        })
         break
       }
       case 'player.joined': {

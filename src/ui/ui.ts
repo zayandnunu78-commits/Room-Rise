@@ -162,6 +162,7 @@ export class Ui {
     else if (action === 'hub-back') this.setHubPanel('watch')
     else if (action === 'hub-door-select') { this.selectedDoor = Number(button.dataset.doorIndex) || 0; this.renderDoorDetails(); this.setHubPanel('activity') }
     else if (action === 'hub-door-enter') { this.hub?.visitDoor(this.selectedDoor); this.setHubPanel('closed') }
+    else if (action === 'matchmaking-play') this.playOnline()
     else if (action === 'room-create') this.createRoom()
     else if (action === 'room-join') this.joinRoom()
     else if (action === 'room-leave') { this.net.leave(); this.lobbyMessage = ''; this.renderLobby() }
@@ -348,65 +349,11 @@ export class Ui {
     this.root.querySelector<HTMLElement>('[data-screen="menu"]')?.classList.add('is-active')
     this.root.dataset.activeScreen = 'menu'
     this.audio?.play('whoosh')
-    const loading = this.root.querySelector<HTMLElement>('[data-screen="hub-loading"]')
-    if (!loading) { this.openLobby(); return }
-    loading.classList.add('is-active')
-    loading.setAttribute('aria-hidden', 'false')
-    const tips = [
-      'Create a room or enter a code to join friends.',
-      'Use quick chat and emotes to say hello in the lobby.',
-      'Room Rise keeps your profile and avatar on this device.',
-      'You can play offline; online rooms need a connection.',
-    ]
-    const tip = loading.querySelector<HTMLElement>('[data-role="loading-tip"]')!
-    const status = loading.querySelector<HTMLElement>('[data-role="hub-loading-status"]')!
-    const percent = loading.querySelector<HTMLElement>('[data-role="hub-percent"]')!
-    const bar = loading.querySelector<HTMLElement>('[data-role="hub-progress"]')!
-    let tipIndex = 0
-    let progress = 8
-    tip.textContent = tips[tipIndex]
-    tip.classList.add('tip-enter')
-    bar.style.setProperty('--progress', `${progress}%`)
-    bar.setAttribute('aria-valuenow', String(progress))
-    percent.textContent = `${progress}%`
-    status.textContent = 'Preparing the room…'
     window.clearInterval(this.loadingTipTimer)
     window.clearTimeout(this.loadingTransitionTimer)
     window.clearInterval(this.loadingProgressTimer)
-    this.loadingTipTimer = window.setInterval(() => {
-      tip.classList.remove('tip-enter')
-      tip.classList.add('tip-exit')
-      window.setTimeout(() => {
-        if (!loading.classList.contains('is-active')) return
-        tipIndex = (tipIndex + 1) % tips.length
-        tip.textContent = tips[tipIndex]
-        tip.classList.remove('tip-exit')
-        tip.classList.add('tip-enter')
-        this.audio?.play('ui')
-      }, 220)
-    }, 2300)
-    this.loadingProgressTimer = window.setInterval(() => {
-      progress = Math.min(92, progress + 12 + Math.floor(Math.random() * 13))
-      bar.classList.remove('progress-tick')
-      void bar.offsetWidth
-      bar.classList.add('progress-tick')
-      bar.style.setProperty('--progress', `${progress}%`)
-      bar.setAttribute('aria-valuenow', String(progress))
-      percent.textContent = `${progress}%`
-      status.textContent = progress > 55 ? 'Checking room options…' : 'Getting the lobby ready…'
-    }, 260)
-    this.loadingTransitionTimer = window.setTimeout(() => {
-      window.clearInterval(this.loadingProgressTimer)
-      bar.style.setProperty('--progress', '100%')
-      bar.setAttribute('aria-valuenow', '100')
-      percent.textContent = '100%'
-      status.textContent = 'Ready'
-      window.setTimeout(() => {
-        loading.classList.remove('is-active')
-        loading.setAttribute('aria-hidden', 'true')
-        this.openLobby()
-      }, 280)
-    }, 1250)
+    this.openLobby()
+    this.playOnline()
   }
 
   private enterHub(): void {
@@ -470,15 +417,23 @@ export class Ui {
     this.renderLobby()
   }
 
+  private playOnline(): void {
+    const who = this.lobbyIdentity()
+    if (who) { this.lobbyMessage = ''; this.net.playOnline(who.username, who.tier) }
+    this.renderLobby()
+  }
+
   private onNet(event: NetEvent): void {
     if (event.type === 'error') {
       const key = `lobby.error.${event.code}`
       const text = this.i18n.t(key)
       this.lobbyMessage = text === key ? this.i18n.t('lobby.error.generic') : text
     } else if (event.type === 'room') {
-      this.lobbyMessage = ''
+      this.lobbyMessage = event.players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')
       this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')?.replaceChildren()
-      this.addFeed(this.i18n.t('lobby.feed.joined', { code: event.roomCode }))
+      this.addFeed(this.i18n.t('lobby.feed.publicJoined'))
+    } else if (event.type === 'players') {
+      this.lobbyMessage = event.players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')
     } else if (event.type === 'chat') {
       this.addFeed(`@${this.net.nameOf(event.playerId)}: ${this.i18n.t(`chat.${event.id}`)}`)
       if (event.playerId !== this.net.selfId) this.audio?.play('ui')
@@ -507,14 +462,12 @@ export class Ui {
     const junior = !serverTier(this.profiles.active?.tier)
     panel.querySelector<HTMLElement>('[data-role="lobby-join"]')!.hidden = inRoom
     panel.querySelector<HTMLElement>('[data-role="lobby-room"]')!.hidden = !inRoom
-    for (const button of panel.querySelectorAll<HTMLButtonElement>('[data-action="room-create"], [data-action="room-join"]')) button.disabled = busy || junior
-    panel.querySelector<HTMLInputElement>('#room-code')!.disabled = busy || junior
+    panel.querySelector<HTMLButtonElement>('[data-action="matchmaking-play"]')!.disabled = busy || junior
+    const players = [...this.net.players.values()]
     const message = this.lobbyMessage || (junior ? this.i18n.t(this.profiles.active ? 'lobby.juniorOffline' : 'lobby.needProfile')
-      : busy ? this.i18n.t('lobby.connecting') : inRoom ? '' : this.i18n.t('lobby.intro'))
+      : busy ? this.i18n.t('lobby.connecting') : inRoom ? (players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')) : this.i18n.t('lobby.intro'))
     panel.querySelector<HTMLElement>('[data-role="lobby-status"]')!.textContent = message
     if (!inRoom) return
-    panel.querySelector<HTMLElement>('[data-role="room-code"]')!.textContent = this.net.roomCode
-    const players = [...this.net.players.values()]
     panel.querySelector<HTMLElement>('[data-role="player-count"]')!.textContent = this.i18n.t('lobby.players', { count: players.length, max: 16 })
     const list = panel.querySelector<HTMLElement>('[data-role="player-list"]')!
     list.replaceChildren(...players.map(player => {
@@ -634,7 +587,7 @@ export class Ui {
       <p class="offline-note" data-role="offline-note"></p>
       <input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
-      <button class="secondary-button" data-action="hub-online" type="button">Play Online / Room</button>
+      <button class="secondary-button" data-action="hub-online" type="button" data-i18n="watch.online"></button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
       <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>
       <small class="copyright" data-i18n="startup.copyright"></small>
@@ -657,12 +610,11 @@ export class Ui {
       <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="menu.lobbyTitle"></h2><span class="header-spacer"></span></header>
       <p class="lobby-status" data-role="lobby-status" role="status" aria-live="polite"></p>
       <div class="lobby-join" data-role="lobby-join">
-        <button class="primary-button" data-action="room-create" type="button" data-i18n="lobby.create"></button>
-        <p class="lobby-or" data-i18n="lobby.or"></p>
-        <div class="join-row"><input id="room-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" aria-label="Room code" placeholder="ABC123"><button class="secondary-button" data-action="room-join" type="button" data-i18n="lobby.join"></button></div>
+        <button class="primary-button" data-action="matchmaking-play" type="button" data-i18n="lobby.findPublic"></button>
+        <p class="lobby-or" data-i18n="lobby.publicInfo"></p>
       </div>
       <div class="lobby-room" data-role="lobby-room" hidden>
-        <div class="room-code-row"><span class="local-label" data-i18n="lobby.codeLabel"></span><button class="room-code" data-action="copy-code" type="button" data-role="room-code" title="Copy"></button><span class="player-count" data-role="player-count"></span></div>
+        <div class="room-code-row"><span class="local-label" data-i18n="lobby.publicLabel"></span><span class="player-count" data-role="player-count"></span></div>
         <ul class="player-list" data-role="player-list"></ul>
         <p class="field-label" data-i18n="lobby.quickTitle"></p>
         <div class="chip-row">${this.lobbyButtons('quick', QUICK_CHAT_IDS)}</div>
