@@ -1,7 +1,7 @@
 import type { AgeTier } from './profiles'
 
 /** Live realtime server. Override at build time with VITE_ROOMRISE_WS_URL. */
-export const DEFAULT_WS_URL = 'wss://roomrise-server.fly.dev/ws'
+export const DEFAULT_WS_URL = 'wss://room-rise.fly.dev/ws'
 export const QUICK_CHAT_IDS = ['hello', 'good-game', 'follow-me', 'over-here', 'thanks', 'yes', 'no', 'help', 'nice-work', 'bye'] as const
 export const EMOTE_IDS = ['wave', 'happy', 'laugh', 'clap', 'dance', 'thumbs-up', 'heart'] as const
 export type QuickChatId = typeof QUICK_CHAT_IDS[number]
