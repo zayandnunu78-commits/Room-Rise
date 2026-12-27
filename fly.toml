@@ -1,6 +1,6 @@
 # Fly.io config for the RoomRise realtime WebSocket server.
 # Change `app` if the name is already taken on Fly.io, then update your game's wss:// URL to match.
-app = "room-rise"
+app = "roomrise-server"
 primary_region = "iad"
 
 [build]
