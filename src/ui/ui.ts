@@ -299,7 +299,9 @@ export class Ui {
 
   private async registerAccount(): Promise<void> {
     const email = this.root.querySelector<HTMLInputElement>('#parent-email')?.value ?? ''
-    const password = this.root.querySelector<HTMLInputElement>('#parent-password')?.value ?? ''
+    const passwordInput = this.root.querySelector<HTMLInputElement>('#parent-password')
+    const password = passwordInput?.value ?? ''
+    if (passwordInput) passwordInput.value = ''
     try {
       const result = await this.account.signUp(email, password)
       this.accountMessage = result.confirmationRequired
@@ -312,7 +314,9 @@ export class Ui {
 
   private async loginAccount(): Promise<void> {
     const email = this.root.querySelector<HTMLInputElement>('#parent-email')?.value ?? ''
-    const password = this.root.querySelector<HTMLInputElement>('#parent-password')?.value ?? ''
+    const passwordInput = this.root.querySelector<HTMLInputElement>('#parent-password')
+    const password = passwordInput?.value ?? ''
+    if (passwordInput) passwordInput.value = ''
     try {
       await this.account.signIn(email, password)
       await this.syncAccountData()
