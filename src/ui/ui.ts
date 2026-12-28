@@ -2,7 +2,7 @@ import type { Audio } from '../engine/audio'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { AccountClient } from '../engine/account'
-import type { SaveStore } from '../engine/save'
+import { parseSave, type SaveStore } from '../engine/save'
 import { Avatar } from '../engine/avatar'
 import { AvatarModelStore } from '../engine/avatar-models'
 import { HubScene } from '../engine/hub'
@@ -329,7 +329,7 @@ export class Ui {
     const remote = await this.account.listProfiles()
     for (const profile of remote) {
       const added = this.profiles.importCloud({ id: profile.id, username: profile.username, tier: profile.age_tier })
-      if (added && !hadLocalProfiles && this.profiles.activeId === profile.id && profile.save_data) this.save.update(profile.save_data)
+      if (added && !hadLocalProfiles && this.profiles.activeId === profile.id && profile.save_data) this.save.update(parseSave(JSON.stringify(profile.save_data)))
     }
     for (const profile of localBeforeSync) await this.account.saveProfile(profile, this.save.data)
   }
