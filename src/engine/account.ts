@@ -109,6 +109,7 @@ export class AccountClient {
     const token = await this.requireToken()
     const body = {
       id: profile.id,
+      owner_id: this.session!.user.id,
       username: profile.username,
       age_tier: profile.tier,
       save_data: saveData,
