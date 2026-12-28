@@ -37,6 +37,7 @@ export class Ui {
   private readonly net = new RoomClient()
   private lobbyMessage = ''
   private accountMessage = ''
+  private cloudSaveTimer = 0
   private loadingTipTimer = 0
   private loadingTransitionTimer = 0
   private loadingProgressTimer = 0
@@ -51,6 +52,11 @@ export class Ui {
     this.root.addEventListener('change', event => { void this.onChange(event) })
     this.i18n.onChange(() => this.translate())
     this.net.on(event => this.onNet(event))
+    this.save.onChange(() => {
+      if (!this.account.signedIn) return
+      window.clearTimeout(this.cloudSaveTimer)
+      this.cloudSaveTimer = window.setTimeout(() => { void this.syncCurrentSave() }, 1200)
+    })
     this.root.addEventListener('keydown', event => {
       if ((event as KeyboardEvent).key === 'Enter' && (event.target as HTMLElement).id === 'room-code') { event.preventDefault(); this.joinRoom() }
     })
@@ -320,6 +326,17 @@ export class Ui {
   private async logoutAccount(): Promise<void> {
     try { await this.account.signOut(); this.accountMessage = 'Signed out. Local profiles remain on this device.' }
     catch { this.accountMessage = 'Signed out locally. The remote session may need to expire.' }
+    this.renderAccount()
+  }
+
+  private async syncCurrentSave(): Promise<void> {
+    if (!this.account.signedIn) return
+    try {
+      for (const profile of this.profiles.profiles) await this.account.saveProfile(profile, this.save.data)
+      this.accountMessage = 'Cloud save is up to date.'
+    } catch {
+      this.accountMessage = 'Changes are saved locally; cloud sync will retry after the next sign-in or save.'
+    }
     this.renderAccount()
   }
 
