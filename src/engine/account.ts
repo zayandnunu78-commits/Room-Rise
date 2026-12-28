@@ -180,11 +180,12 @@ export class AccountClient {
 
   private async request<T = unknown>(path: string, init: RequestInit, token?: string): Promise<T> {
     this.assertConfigured()
+    const bearer = token ?? (this.publishableKey.startsWith('eyJ') ? this.publishableKey : undefined)
     const response = await fetch(`${this.url}${path}`, {
       ...init,
       headers: {
         apikey: this.publishableKey,
-        Authorization: `Bearer ${token ?? this.publishableKey}`,
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
         'Content-Type': 'application/json',
         ...init.headers,
       },
