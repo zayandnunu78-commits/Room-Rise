@@ -115,6 +115,21 @@ export class ProfileStore {
     return { profile: { ...profile }, persisted: this.persist() }
   }
 
+  /** Merge a profile restored from the signed-in parent account without syncing local PIN verifiers. */
+  importCloud(profile: { id: string; username: string; tier: AgeTier }): boolean {
+    if (typeof profile.id !== 'string' || !profile.id || !TIERS.has(profile.tier)) return false
+    const username = normalizeUsername(profile.username)
+    if (usernameError(username)) return false
+    const byId = this.record.profiles.find(item => item.id === profile.id)
+    if (byId) return false
+    const duplicate = this.record.profiles.find(item => item.username.toLowerCase() === username.toLowerCase())
+    if (duplicate) return false
+    this.record.profiles.push({ id: profile.id, username, tier: profile.tier })
+    if (!this.record.activeId) this.record.activeId = profile.id
+    this.persist()
+    return true
+  }
+
   async activate(id: string, pin?: string): Promise<boolean> {
     const profile = this.record.profiles.find(item => item.id === id)
     if (!profile) return false

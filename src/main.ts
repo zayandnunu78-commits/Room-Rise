@@ -4,12 +4,15 @@ import { BootLoader } from './engine/boot-loader'
 import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
 import { ProfileStore } from './engine/profiles'
+import { AccountClient } from './engine/account'
 import { SaveStore } from './engine/save'
 import { Ui } from './ui/ui'
 
 async function boot(): Promise<void> {
   const save = new SaveStore()
   const profiles = new ProfileStore()
+  const account = new AccountClient()
+  await account.restoreFromUrl()
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input()
   let ui: Ui
@@ -36,7 +39,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  ui = new Ui(i18n, profiles, () => { void run() })
+  ui = new Ui(i18n, profiles, () => { void run() }, account, save)
   loader = new BootLoader(ui, audioFactory)
   void run()
 

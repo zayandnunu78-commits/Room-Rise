@@ -1,13 +1,15 @@
 import type { Audio } from '../engine/audio'
 import type { I18n } from '../engine/i18n'
 import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
+import { AccountClient } from '../engine/account'
+import { parseSave, type SaveStore } from '../engine/save'
 import { Avatar } from '../engine/avatar'
 import { AvatarModelStore } from '../engine/avatar-models'
 import { HubScene } from '../engine/hub'
 import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, type EmoteId, type NetEvent, type QuickChatId } from '../engine/net'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
-type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
+type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby' | 'account'
 type HubPanel = 'closed' | 'watch' | 'locker' | 'doors' | 'activity' | 'settings'
 const HUB_DOORS = [
   { id: 'court', title: 'door.court.title', description: 'door.court.description' },
@@ -34,12 +36,14 @@ export class Ui {
   private readonly avatarModels = new AvatarModelStore()
   private readonly net = new RoomClient()
   private lobbyMessage = ''
+  private accountMessage = ''
+  private cloudSaveTimer = 0
   private loadingTipTimer = 0
   private loadingTransitionTimer = 0
   private loadingProgressTimer = 0
   private hub?: HubScene
 
-  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
+  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void, private readonly account: AccountClient, private readonly save: SaveStore) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
     this.avatarHostHome = this.root.querySelector<HTMLElement>('#avatar-host')?.parentElement ?? undefined
@@ -48,12 +52,27 @@ export class Ui {
     this.root.addEventListener('change', event => { void this.onChange(event) })
     this.i18n.onChange(() => this.translate())
     this.net.on(event => this.onNet(event))
+    this.save.onChange(() => {
+      if (!this.account.signedIn) return
+      window.clearTimeout(this.cloudSaveTimer)
+      this.cloudSaveTimer = window.setTimeout(() => { void this.syncCurrentSave() }, 1200)
+    })
     this.root.addEventListener('keydown', event => {
       if ((event as KeyboardEvent).key === 'Enter' && (event.target as HTMLElement).id === 'room-code') { event.preventDefault(); this.joinRoom() }
     })
     const logo = this.root.querySelector<HTMLImageElement>('.boot-logo')!
     logo.addEventListener('error', () => { if (!logo.dataset.fallbackApplied) { logo.dataset.fallbackApplied = 'true'; logo.src = '/images/room-rise-logo-fallback.svg' } })
     this.translate()
+    if (this.account.signedIn) {
+      void this.syncAccountData().then(() => {
+        this.accountMessage = 'Parent account restored. Cloud profiles are ready.'
+        this.refreshProfile()
+        this.renderAccount()
+      }).catch(() => {
+        this.accountMessage = 'Parent account restored, but cloud sync needs attention.'
+        this.renderAccount()
+      })
+    }
   }
 
   setProgress(percent: number, statusKey: BootStatusKey): void {
@@ -138,7 +157,7 @@ export class Ui {
     if (this.panel === 'lobby') { this.net.leave(); this.setPanel('main') }
     else if (this.panel === 'pin') this.setPanel('switch')
     else if (this.panel === 'create') this.setPanel(this.createOrigin)
-    else if (this.panel === 'switch') this.setPanel('main')
+    else if (this.panel === 'switch' || this.panel === 'account') this.setPanel('main')
   }
 
   private async onClick(event: Event): Promise<void> {
@@ -180,6 +199,10 @@ export class Ui {
     else if (action === 'reset-avatar') await this.resetAvatar()
     else if (action === 'select-profile') await this.selectProfile(button.dataset.id ?? '')
     else if (action === 'pin-continue') await this.activatePendingProfile()
+    else if (action === 'account-open') { this.accountMessage = ''; this.setPanel('account') }
+    else if (action === 'account-signup') await this.registerAccount()
+    else if (action === 'account-login') await this.loginAccount()
+    else if (action === 'account-logout') await this.logoutAccount()
   }
 
   private onInput(event: Event): void {
@@ -265,9 +288,84 @@ export class Ui {
       this.refreshProfile()
       await this.loadActiveAvatar()
       this.setPanel('main')
+      if (this.account.signedIn) {
+        try { await this.account.saveProfile(saved.profile, this.save.data) }
+        catch { errorBox.textContent = 'Saved on this device; cloud sync needs attention.' }
+      }
     } catch (error) {
       errorBox.textContent = this.i18n.t(error instanceof Error && error.message === 'duplicate' ? 'profile.error.duplicate' : 'profile.error.storage')
     }
+  }
+
+  private async registerAccount(): Promise<void> {
+    const email = this.root.querySelector<HTMLInputElement>('#parent-email')?.value ?? ''
+    const passwordInput = this.root.querySelector<HTMLInputElement>('#parent-password')
+    const password = passwordInput?.value ?? ''
+    if (passwordInput) passwordInput.value = ''
+    try {
+      const result = await this.account.signUp(email, password)
+      this.accountMessage = result.confirmationRequired
+        ? 'Check the parent/guardian inbox and confirm the email address. Then return here to sign in.'
+        : 'Parent account created. Syncing player profiles…'
+      if (!result.confirmationRequired) await this.syncAccountData()
+    } catch (error) { this.accountMessage = error instanceof Error ? error.message : 'Account creation failed.' }
+    this.renderAccount()
+  }
+
+  private async loginAccount(): Promise<void> {
+    const email = this.root.querySelector<HTMLInputElement>('#parent-email')?.value ?? ''
+    const passwordInput = this.root.querySelector<HTMLInputElement>('#parent-password')
+    const password = passwordInput?.value ?? ''
+    if (passwordInput) passwordInput.value = ''
+    try {
+      await this.account.signIn(email, password)
+      await this.syncAccountData()
+      this.accountMessage = 'Signed in. Player profiles are synced to this parent account.'
+      this.refreshProfile()
+      await this.loadActiveAvatar()
+    } catch (error) { this.accountMessage = error instanceof Error ? error.message : 'Sign-in or cloud sync failed.' }
+    this.renderAccount()
+  }
+
+  private async logoutAccount(): Promise<void> {
+    try { await this.account.signOut(); this.accountMessage = 'Signed out. Local profiles remain on this device.' }
+    catch { this.accountMessage = 'Signed out locally. The remote session may need to expire.' }
+    this.renderAccount()
+  }
+
+  private async syncCurrentSave(): Promise<void> {
+    if (!this.account.signedIn) return
+    try {
+      for (const profile of this.profiles.profiles) await this.account.saveProfile(profile, this.save.data)
+      this.accountMessage = 'Cloud save is up to date.'
+    } catch {
+      this.accountMessage = 'Changes are saved locally; cloud sync will retry after the next sign-in or save.'
+    }
+    this.renderAccount()
+  }
+
+  private async syncAccountData(): Promise<void> {
+    const localBeforeSync = this.profiles.profiles
+    const hadLocalProfiles = localBeforeSync.length > 0
+    const remote = await this.account.listProfiles()
+    for (const profile of remote) {
+      const added = this.profiles.importCloud({ id: profile.id, username: profile.username, tier: profile.age_tier })
+      if (added && !hadLocalProfiles && this.profiles.activeId === profile.id && profile.save_data) this.save.update(parseSave(JSON.stringify(profile.save_data)))
+    }
+    for (const profile of localBeforeSync) await this.account.saveProfile(profile, this.save.data)
+  }
+
+  private renderAccount(): void {
+    const status = this.root.querySelector<HTMLElement>('[data-role="account-status"]')
+    const signUp = this.root.querySelector<HTMLButtonElement>('[data-action="account-signup"]')
+    const signIn = this.root.querySelector<HTMLButtonElement>('[data-action="account-login"]')
+    const signOut = this.root.querySelector<HTMLButtonElement>('[data-action="account-logout"]')
+    if (status) status.textContent = this.account.signedIn
+      ? `Signed in as ${this.account.email}. ${this.accountMessage}`
+      : this.accountMessage || (this.account.configured ? 'Use a parent or guardian email address to manage cloud profiles.' : 'Supabase is not configured in this build yet. Add the public project URL and publishable key to the app environment.')
+    if (signUp) signUp.disabled = !this.account.configured || this.account.signedIn
+    if (signIn) signIn.disabled = !this.account.configured || this.account.signedIn
+    if (signOut) signOut.hidden = !this.account.signedIn
   }
 
   private async selectProfile(id: string): Promise<void> {
@@ -517,6 +615,7 @@ export class Ui {
     this.root.dataset.activePanel = panel
     this.root.querySelector<HTMLElement>(`[data-panel="${panel}"] button:not([disabled]), [data-panel="${panel}"] input:not([disabled])`)?.focus({ preventScroll: true })
     this.refreshProfile()
+    this.renderAccount()
   }
 
   private activePanel(): HTMLElement | null { return this.root.querySelector<HTMLElement>(`[data-panel="${this.panel}"]`) }
@@ -561,6 +660,7 @@ export class Ui {
     this.updateMuteButton()
     this.renderLobby()
     this.renderDoorDetails()
+    this.renderAccount()
   }
 
   private template(): string {
@@ -588,9 +688,21 @@ export class Ui {
       <input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
       <button class="secondary-button" data-action="hub-online" type="button" data-i18n="watch.online"></button>
+      <button class="secondary-button" data-action="account-open" type="button">Parent / Guardian Account</button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
       <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>
       <small class="copyright" data-i18n="startup.copyright"></small>
+    </article>
+    <article class="menu-card panel account-panel" data-panel="account" aria-hidden="true">
+      <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2>Parent / Guardian Account</h2><span class="header-spacer"></span></header>
+      <p class="offline-note">A parent or guardian must create and manage this account using their own email address. Player profile names and selected age tiers are not identity or age verification.</p>
+      <label class="field-label" for="parent-email">Parent / guardian email</label><input id="parent-email" type="email" autocomplete="email" maxlength="254" placeholder="parent@example.com">
+      <label class="field-label" for="parent-password">Password</label><input id="parent-password" type="password" autocomplete="current-password" minlength="10" maxlength="128">
+      <p class="form-error" data-role="account-status" role="status" aria-live="polite"></p>
+      <button class="primary-button" data-action="account-signup" type="button">Create parent account</button>
+      <button class="secondary-button" data-action="account-login" type="button">Sign in and sync</button>
+      <button class="text-button" data-action="account-logout" type="button" hidden>Sign out</button>
+      <small class="offline-note">Email confirmation is required when enabled in Supabase. Before public launch, add a reviewed privacy notice and a verifiable parental-consent process. Avatar model files remain local in this version.</small>
     </article>
     <article class="menu-card panel" data-panel="switch" aria-hidden="true">
       <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.switchTitle"></h2><button class="icon-button add-button" data-action="add" type="button" aria-label="Add account">+</button></header>
