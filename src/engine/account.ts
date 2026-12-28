@@ -53,6 +53,22 @@ export class AccountClient {
   get signedIn(): boolean { return Boolean(this.session?.user?.id) }
   get email(): string { return this.session?.user?.email ?? '' }
 
+  async restoreFromUrl(): Promise<void> {
+    if (!this.configured || !globalThis.location?.hash) return
+    const params = new URLSearchParams(globalThis.location.hash.slice(1))
+    const accessToken = params.get('access_token')
+    const refreshToken = params.get('refresh_token')
+    if (!accessToken || !refreshToken) return
+    try {
+      const user = await this.request<SupabaseUser>('/auth/v1/user', { method: 'GET' }, accessToken)
+      const expiresIn = Number(params.get('expires_in') ?? 3600)
+      this.setSession({ access_token: accessToken, refresh_token: refreshToken, expires_in: expiresIn, expires_at: Math.floor(Date.now() / 1000) + expiresIn, token_type: params.get('token_type') ?? 'bearer', user })
+      history.replaceState({}, document.title, `${location.pathname}${location.search}`)
+    } catch {
+      this.session = null
+    }
+  }
+
   async signUp(parentEmail: string, password: string): Promise<{ confirmationRequired: boolean }> {
     this.assertConfigured()
     const email = parentEmail.trim().toLowerCase()
@@ -60,7 +76,7 @@ export class AccountClient {
     if (password.length < 10) throw new Error('Use a password with at least 10 characters.')
     const result = await this.request<{ user?: SupabaseUser; session?: Session }>('/auth/v1/signup', {
       method: 'POST',
-      body: JSON.stringify({ email, password, data: { account_role: 'parent_or_guardian' } }),
+      body: JSON.stringify({ email, password, data: { account_role: 'parent_or_guardian' }, options: { emailRedirectTo: globalThis.location?.origin } }),
     })
     if (result.session && validSession(result.session)) this.setSession(result.session)
     return { confirmationRequired: !result.session }
