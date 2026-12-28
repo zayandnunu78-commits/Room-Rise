@@ -1,22 +1,15 @@
 import { DurableObject } from 'cloudflare:workers'
-
-export type AgeTier = 'junior' | 'youth' | 'standard'
-
-type Claims = {
-  sub: string
-  iss: string
-  aud: string | string[]
-  exp: number
-  iat?: number
-  age_tier: AgeTier
-  preferred_username?: string
-}
+import { bearerToken, verifySupabaseAccessToken, type VerifiedIdentity } from './auth'
 
 type Env = {
   ROOMS: DurableObjectNamespace<RoomLobby>
-  AUTH_TOKEN_SECRET: string
+  AUTH_JWKS_URL: string
   AUTH_ISSUER: string
   AUTH_AUDIENCE: string
+  MOCK_AUTH_ENABLED?: string
+  MOCK_AUTH_SECRET?: string
+  MOCK_AUTH_ISSUER?: string
+  MOCK_AUTH_AUDIENCE?: string
   ALLOWED_ORIGINS?: string
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> }
 }
@@ -54,48 +47,13 @@ function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
 }
 
-function decodeBase64Url(value: string): Uint8Array {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4)
-  const binary = atob(padded)
-  return Uint8Array.from(binary, c => c.charCodeAt(0))
+async function verifyRequest(request: Request, env: Env): Promise<VerifiedIdentity | null> {
+  const token = bearerToken(request)
+  return token ? verifySupabaseAccessToken(token, env) : null
 }
 
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
-}
-
-async function verifyToken(request: Request, env: Env): Promise<Claims | null> {
-  const header = request.headers.get('authorization')
-  const match = header?.match(/^Bearer ([A-Za-z0-9._~-]+)$/)
-  if (!match || !env.AUTH_TOKEN_SECRET || !env.AUTH_ISSUER || !env.AUTH_AUDIENCE) return null
-  const parts = match[1].split('.')
-  if (parts.length !== 3) return null
-  try {
-    const [encodedHeader, encodedClaims, encodedSignature] = parts
-    const jwtHeader = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedHeader))) as { alg?: string; typ?: string }
-    if (jwtHeader.alg !== 'HS256' || (jwtHeader.typ && jwtHeader.typ !== 'JWT')) return null
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.AUTH_TOKEN_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-    const signed = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${encodedHeader}.${encodedClaims}`)))
-    const expected = btoa(String.fromCharCode(...signed)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
-    if (!safeEqual(expected, encodedSignature)) return null
-    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedClaims))) as Claims
-    const now = Math.floor(Date.now() / 1000)
-    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
-    if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 200 || claims.iss !== env.AUTH_ISSUER || !audiences.includes(env.AUTH_AUDIENCE) || !Number.isSafeInteger(claims.exp) || claims.exp <= now) return null
-    if (claims.iat !== undefined && (!Number.isSafeInteger(claims.iat) || claims.iat > now + 60)) return null
-    if (!['junior', 'youth', 'standard'].includes(claims.age_tier)) return null
-    return claims
-  } catch {
-    return null
-  }
-}
-
-function usernameFrom(claims: Claims): string {
-  const value = claims.preferred_username ?? `Player-${claims.sub.slice(0, 6)}`
-  return value.replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 20) || 'Player'
+function usernameFrom(identity: VerifiedIdentity): string {
+  return `Player-${identity.subject.slice(0, 6)}`
 }
 
 function allowedOrigin(request: Request, env: Env): boolean {
@@ -119,19 +77,18 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/rooms') {
-      const claims = await verifyToken(request, env)
-      if (!claims) return json({ error: 'AUTH_REQUIRED' }, 401)
-      if (claims.age_tier === 'junior') return json({ error: 'JUNIOR_OFFLINE_ONLY' }, 403)
+      const identity = await verifyRequest(request, env)
+      if (!identity) return json({ error: 'AUTH_REQUIRED' }, 401)
       const code = roomCode()
       const id = env.ROOMS.idFromName(`room:${code}`)
       const stub = env.ROOMS.get(id)
       const response = await stub.fetch('https://room.internal/create', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, tier: claims.age_tier }),
+        body: JSON.stringify({ code, tier: 'youth' }),
       })
       if (!response.ok) return json({ error: 'ROOM_CREATE_FAILED' }, 503)
-      return json({ roomCode: code, tier: claims.age_tier, websocketPath: `${WS_PATH}?roomCode=${code}` }, 201)
+      return json({ roomCode: code, tier: 'youth', websocketPath: `${WS_PATH}?roomCode=${code}` }, 201)
     }
 
     if (url.pathname === WS_PATH && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
@@ -204,18 +161,17 @@ export class RoomLobby extends DurableObject<Env> {
 
     if (!attachment.authenticated) {
       if (message.type !== 'auth' || typeof message.token !== 'string') { ws.close(1008, 'Authentication required'); return }
-      const token = new Request('https://auth.invalid/', { headers: { authorization: `Bearer ${message.token}` } })
-      const claims = await verifyToken(token, this.env)
+      const identity = typeof message.token === 'string'
+        ? await verifySupabaseAccessToken(message.token, this.env)
+        : null
       const room = await this.getRoom()
-      if (!claims || !room) { ws.close(1008, 'Invalid authentication'); return }
-      if (claims.age_tier === 'junior') { ws.close(1008, 'Junior mode is offline-only'); return }
-      if (claims.age_tier !== room.tier) { ws.close(1008, 'Age tier does not match this room'); return }
+      if (!identity || !room) { ws.close(1008, 'Invalid authentication'); return }
       const sockets = this.ctx.getWebSockets()
       const players = sockets.map(s => s.deserializeAttachment() as SocketAttachment | null).filter((a): a is SocketAttachment => Boolean(a?.authenticated && a.player)).map(a => a.player!)
       if (players.length >= MAX_PLAYERS) { ws.close(1013, 'Room is full'); return }
-      if (players.some(p => p.subject === claims.sub)) { ws.close(1008, 'Account already in room'); return }
+      if (players.some(p => p.subject === identity.subject)) { ws.close(1008, 'Account already in room'); return }
       const player: Player = {
-        id: crypto.randomUUID(), subject: claims.sub, username: usernameFrom(claims), tier: room.tier,
+        id: crypto.randomUUID(), subject: identity.subject, username: usernameFrom(identity), tier: room.tier,
         position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 },
         outfit: { body: 'default', color: '#7c5cff', accessory: 'none' }, revision: 0,
       }
@@ -266,23 +222,7 @@ export class RoomLobby extends DurableObject<Env> {
       return
     }
 
-    if (message.type === 'chat.text') {
-      if (player.tier !== 'standard') { this.send(ws, { type: 'error', code: 'TEXT_CHAT_NOT_ALLOWED' }); return }
-      const text = typeof message.text === 'string' ? message.text.trim() : ''
-      if (!text || text.length > 240 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) { this.send(ws, { type: 'error', code: 'INVALID_TEXT' }); return }
-      if (!this.env.AI) { this.send(ws, { type: 'error', code: 'TEXT_MODERATION_UNAVAILABLE' }); return }
-      try {
-        const result = await this.env.AI.run('@cf/meta/llama-guard-3-8b', {
-          messages: [{ role: 'user', content: text }], max_tokens: 32, temperature: 0,
-        }) as { response?: string } | string
-        const verdict = typeof result === 'string' ? result.trim().toLowerCase() : result?.response?.trim().toLowerCase() ?? ''
-        if (!verdict.startsWith('safe')) { this.send(ws, { type: 'error', code: 'TEXT_REJECTED' }); return }
-        this.broadcast({ type: 'chat.text', playerId: player.id, text, at: now })
-      } catch {
-        this.send(ws, { type: 'error', code: 'TEXT_MODERATION_UNAVAILABLE' })
-      }
-      return
-    }
+    if (message.type === 'chat.text') { this.send(ws, { type: 'error', code: 'TEXT_CHAT_NOT_ALLOWED' }); return }
 
     this.send(ws, { type: 'error', code: 'UNKNOWN_MESSAGE' })
   }

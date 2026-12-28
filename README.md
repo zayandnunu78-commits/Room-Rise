@@ -14,6 +14,12 @@ The Commons currently includes:
 - An upper overlook, welcome board, and avatar mirror station.
 - A watch menu for the locker, activity doors, settings, and returning to the main menu.
 
+## Account Authentication v1
+
+The Capacitor/web client now uses Supabase Auth for email/password sign-in, sign-up, sign-out, persistent sessions, and automatic token refresh. Authentication is isolated from the existing device-local profiles and avatar storage. Set `VITE_SUPABASE_ANON_KEY` from the Supabase project settings before building; the project URL defaults to `https://ctptaluforcucpqlvfdo.supabase.co` and can be overridden with `VITE_SUPABASE_URL`. See `.env.example` for the non-secret client and Worker settings.
+
+The Cloudflare Worker verifies the Supabase JWT signature, issuer, audience, expiration, issued-at time, and stable account subject. It never trusts local profile age labels or client-submitted age tiers. Until a separate trusted age-verification service exists, authenticated Worker rooms remain in the safest unverified mode with quick-chat and emotes only; free-text chat stays disabled. The existing Fly.io multiplayer endpoint and configuration remain unchanged and are not switched by this change.
+
 The hub remains a local 3D walkthrough prototype and does not show networked players inside the plaza. **Play Online** connects to the Fly.io WebSocket service and automatically places each eligible player into an age-tier-matched public lobby (up to 16); quick chat and emotes are allowlisted, and free-text chat is not supported. Under-9 profiles remain offline. The service uses in-memory rooms, so a process restart clears lobbies. Local age-tier labels are not verified age, and this prototype is not a production service for minors.
 
 ## Controls

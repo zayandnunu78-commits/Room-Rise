@@ -132,11 +132,8 @@ try {
   if (!lobbyNote.includes('Online Lobby') || !lobbyNote.includes('Junior profiles stay offline')) throw new Error(`Lobby is missing safety copy: ${lobbyNote}`)
   if (!lobbyNote.includes('FIND A PUBLIC LOBBY') || !lobbyNote.toLowerCase().includes('age tier')) throw new Error(`Lobby is missing automatic age-matched matchmaking copy: ${lobbyNote}`)
   if (await page.locator('[data-panel="lobby"] #room-code').count()) throw new Error('Public matchmaking UI still exposes manual room-code entry')
-  await page.waitForFunction(() => {
-    const lobby = document.querySelector('[data-panel="lobby"].is-active [data-role="lobby-room"]')
-    return Boolean(lobby && !lobby.hasAttribute('hidden'))
-  }, { timeout: 15_000 })
-  if (!await page.locator('[data-panel="lobby"] [data-role="lobby-room"]').innerText().then(text => text.includes('PUBLIC LOBBY'))) throw new Error('server did not assign the player to a public lobby')
+  await page.waitForFunction(() => document.querySelector('[data-panel="lobby"].is-active [data-role="lobby-status"]')?.textContent?.includes('Not connected to RoomServer'), { timeout: 15_000 })
+  if (await page.locator('[data-panel="lobby"] [data-role="lobby-room"]').isVisible()) throw new Error('unauthenticated smoke session entered an online room')
   await page.locator('[data-panel="lobby"] [data-action="back"]').click()
   await page.waitForSelector('[data-panel="main"].is-active')
   console.log('smoke: local account storage, GLB upload/reset, salted PIN gate, hub-first play, and online lobby ok')

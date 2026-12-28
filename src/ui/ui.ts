@@ -1,13 +1,14 @@
 import type { Audio } from '../engine/audio'
+import { AuthService, type AuthState } from '../engine/auth'
 import type { I18n } from '../engine/i18n'
-import { ProfileStore, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
+import { ProfileStore, normalizeUsername, randomUsername, usernameError, type AgeTier } from '../engine/profiles'
 import { Avatar } from '../engine/avatar'
 import { AvatarModelStore } from '../engine/avatar-models'
 import { HubScene } from '../engine/hub'
 import { EMOTE_IDS, QUICK_CHAT_IDS, RoomClient, normalizeRoomCode, serverTier, type EmoteId, type NetEvent, type QuickChatId } from '../engine/net'
 
 export type BootStatusKey = 'boot.step.dom' | 'boot.step.fonts' | 'boot.step.artwork' | 'boot.step.pattern' | 'boot.step.audio' | 'boot.step.track' | 'boot.step.renderer' | 'boot.step.shaders'
-type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby'
+type Panel = 'main' | 'switch' | 'create' | 'pin' | 'lobby' | 'auth'
 type HubPanel = 'closed' | 'watch' | 'locker' | 'doors' | 'activity' | 'settings'
 const HUB_DOORS = [
   { id: 'court', title: 'door.court.title', description: 'door.court.description' },
@@ -32,21 +33,26 @@ export class Ui {
   private readonly root: HTMLElement
   private avatarHostHome?: HTMLElement
   private readonly avatarModels = new AvatarModelStore()
-  private readonly net = new RoomClient()
+  private readonly net: RoomClient
+  private authState: AuthState = { session: null, user: null, configured: false, recovery: false }
+  private authMode: 'signup' | 'login' = 'login'
+  private resendAvailableAt = 0
   private lobbyMessage = ''
   private loadingTipTimer = 0
   private loadingTransitionTimer = 0
   private loadingProgressTimer = 0
   private hub?: HubScene
 
-  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly onReplay: () => void) {
+  constructor(private readonly i18n: I18n, private readonly profiles: ProfileStore, private readonly auth: AuthService, private readonly onReplay: () => void) {
     this.root = document.getElementById('ui')!
     this.root.innerHTML = this.template()
+    this.net = new RoomClient(undefined, undefined, () => this.auth.accessToken())
     this.avatarHostHome = this.root.querySelector<HTMLElement>('#avatar-host')?.parentElement ?? undefined
     this.root.addEventListener('click', event => { void this.onClick(event) })
     this.root.addEventListener('input', event => this.onInput(event))
     this.root.addEventListener('change', event => { void this.onChange(event) })
     this.i18n.onChange(() => this.translate())
+    this.auth.onChange(state => { this.authState = state; this.renderAuth(); if (state.user?.email_confirmed_at) void this.restorePendingUsername() })
     this.net.on(event => this.onNet(event))
     this.root.addEventListener('keydown', event => {
       if ((event as KeyboardEvent).key === 'Enter' && (event.target as HTMLElement).id === 'room-code') { event.preventDefault(); this.joinRoom() }
@@ -138,6 +144,7 @@ export class Ui {
     if (this.panel === 'lobby') { this.net.leave(); this.setPanel('main') }
     else if (this.panel === 'pin') this.setPanel('switch')
     else if (this.panel === 'create') this.setPanel(this.createOrigin)
+    else if (this.panel === 'auth') this.setPanel('main')
     else if (this.panel === 'switch') this.setPanel('main')
   }
 
@@ -170,10 +177,19 @@ export class Ui {
     else if (action === 'emote') this.net.emote(button.dataset.id as EmoteId)
     else if (action === 'copy-code') void navigator.clipboard?.writeText(this.net.roomCode).then(() => { this.lobbyMessage = this.i18n.t('lobby.copied'); this.renderLobby() }, () => undefined)
     else if (action === 'switch') this.setPanel('switch')
+    else if (action === 'auth-open') { this.authMode = 'login'; this.setPanel('auth'); this.renderAuth() }
+    else if (action === 'auth-sign-in') await this.signIn()
+    else if (action === 'auth-sign-up') await this.signUp()
+    else if (action === 'auth-toggle') { this.authMode = this.authMode === 'signup' ? 'login' : 'signup'; this.setAuthMessage(''); this.renderAuth() }
+    else if (action === 'auth-resend') await this.resendConfirmation()
+    else if (action === 'auth-recover') await this.requestPasswordReset()
+    else if (action === 'auth-update-password') await this.updatePassword()
+    else if (action === 'auth-sign-out') await this.signOut()
     else if (action === 'back') this.goBack()
     else if (action === 'add') { this.createOrigin = 'switch'; this.resetForm(); this.setPanel('create') }
-    else if (action === 'create-first') { this.createOrigin = 'main'; this.resetForm(); this.setPanel('create') }
+    else if (action === 'create-first') { this.authMode = 'signup'; this.setPanel('auth'); this.renderAuth() }
     else if (action === 'random') this.root.querySelector<HTMLInputElement>('#username')!.value = `@${randomUsername()}`
+    else if (action === 'random-auth-username') this.root.querySelector<HTMLInputElement>('#auth-username')!.value = `@${randomUsername()}`
     else if (action === 'tier') this.selectTier(button.dataset.tier as AgeTier)
     else if (action === 'save-profile') await this.saveProfile()
     else if (action === 'upload-avatar') this.root.querySelector<HTMLInputElement>('#avatar-model')!.click()
@@ -294,6 +310,122 @@ export class Ui {
     this.refreshProfile()
     await this.loadActiveAvatar()
     this.setPanel('main')
+  }
+
+  private async signIn(): Promise<void> {
+    const email = this.root.querySelector<HTMLInputElement>('#auth-email')?.value ?? ''
+    const password = this.root.querySelector<HTMLInputElement>('#auth-password')?.value ?? ''
+    try {
+      await this.auth.signIn(email, password)
+      await this.restorePendingUsername()
+      this.setPanel('main')
+    }
+    catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private async signUp(): Promise<void> {
+    const username = this.root.querySelector<HTMLInputElement>('#auth-username')?.value ?? ''
+    const email = this.root.querySelector<HTMLInputElement>('#auth-email')?.value ?? ''
+    const password = this.root.querySelector<HTMLInputElement>('#auth-password')?.value ?? ''
+    const confirm = this.root.querySelector<HTMLInputElement>('#auth-confirm-password')?.value ?? ''
+    const usernameIssue = usernameError(username)
+    if (usernameIssue) { this.setAuthMessage(this.i18n.t(`profile.error.${usernameIssue}`)); return }
+    if (password !== confirm) { this.setAuthMessage(this.i18n.t('auth.passwordMismatch')); return }
+    try {
+      const result = await this.auth.signUp(email, password)
+      await this.rememberUsername(username)
+      if (result.needsEmailConfirmation) this.setAuthMessage(this.i18n.t('auth.confirmEmail'))
+      else { await this.restorePendingUsername(); this.setAuthMessage(this.i18n.t('auth.signedIn')); this.setPanel('main') }
+    } catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private async rememberUsername(username: string): Promise<void> {
+    if (this.profiles.active || this.profiles.profiles.some(profile => profile.username.toLowerCase() === normalizeUsername(username).toLowerCase())) return
+    try { sessionStorage.setItem('roomrise.pending-username.v1', normalizeUsername(username)) } catch { /* private browsing: retain form state */ }
+  }
+
+  private async restorePendingUsername(): Promise<void> {
+    if (this.profiles.active) return
+    let username = ''
+    try { username = sessionStorage.getItem('roomrise.pending-username.v1') ?? '' } catch { /* unavailable */ }
+    if (!username) return
+    try {
+      await this.profiles.save(username, 'under-9')
+      try { sessionStorage.removeItem('roomrise.pending-username.v1') } catch { /* unavailable */ }
+      this.refreshProfile()
+    } catch { /* An existing local profile or storage limitation should not block sign-in. */ }
+  }
+
+  private async resendConfirmation(): Promise<void> {
+    const email = this.root.querySelector<HTMLInputElement>('#auth-email')?.value.trim() ?? ''
+    if (!email) { this.setAuthMessage(this.i18n.t('auth.emailRequired')); return }
+    if (Date.now() < this.resendAvailableAt) { this.setAuthMessage(this.i18n.t('auth.resendWait')); return }
+    try {
+      await this.auth.resendConfirmation(email)
+      this.resendAvailableAt = Date.now() + 60_000
+      const button = this.root.querySelector<HTMLButtonElement>('[data-action="auth-resend"]')
+      if (button) button.disabled = true
+      window.setTimeout(() => { if (Date.now() >= this.resendAvailableAt && button) button.disabled = false }, 60_100)
+      this.setAuthMessage(this.i18n.t('auth.confirmationRequested'))
+    } catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private async requestPasswordReset(): Promise<void> {
+    const email = this.root.querySelector<HTMLInputElement>('#auth-email')?.value.trim() ?? ''
+    if (!email) { this.setAuthMessage(this.i18n.t('auth.emailRequired')); return }
+    try {
+      await this.auth.requestPasswordReset(email)
+      this.setAuthMessage(this.i18n.t('auth.recoveryRequested'))
+    } catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private async updatePassword(): Promise<void> {
+    const password = this.root.querySelector<HTMLInputElement>('#auth-new-password')?.value ?? ''
+    try {
+      await this.auth.updatePassword(password)
+      this.setAuthMessage(this.i18n.t('auth.passwordUpdated'))
+    } catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private async signOut(): Promise<void> {
+    try { await this.auth.signOut() }
+    catch (error) { this.setAuthMessage(error instanceof Error ? error.message : this.i18n.t('auth.error')) }
+  }
+
+  private setAuthMessage(message: string): void {
+    const element = this.root.querySelector<HTMLElement>('[data-role="auth-message"]')
+    if (element) element.textContent = message
+  }
+
+  private renderAuth(): void {
+    const status = this.root.querySelector<HTMLElement>('[data-role="auth-status"]')
+    const signIn = this.root.querySelector<HTMLButtonElement>('[data-action="auth-sign-in"]')
+    const signUp = this.root.querySelector<HTMLButtonElement>('[data-action="auth-sign-up"]')
+    const signOut = this.root.querySelector<HTMLButtonElement>('[data-action="auth-sign-out"]')
+    const resend = this.root.querySelector<HTMLButtonElement>('[data-action="auth-resend"]')
+    const recover = this.root.querySelector<HTMLButtonElement>('[data-action="auth-recover"]')
+    const updatePassword = this.root.querySelector<HTMLButtonElement>('[data-action="auth-update-password"]')
+    const newPassword = this.root.querySelector<HTMLElement>('[data-role="auth-new-password"]')
+    const newPasswordInput = this.root.querySelector<HTMLInputElement>('#auth-new-password')
+    const signupFields = this.root.querySelector<HTMLElement>('[data-role="auth-signup-fields"]')
+    const toggle = this.root.querySelector<HTMLButtonElement>('[data-action="auth-toggle"]')
+    const fields = this.root.querySelector<HTMLElement>('[data-role="auth-fields"]')
+    if (!status || !signIn || !signUp || !signOut || !resend || !recover || !updatePassword || !newPassword || !newPasswordInput || !signupFields || !toggle || !fields) return
+    if (this.authState.recovery) this.setPanel('auth')
+    const confirmed = Boolean(this.authState.user?.email_confirmed_at)
+    status.textContent = !this.authState.configured ? this.i18n.t('auth.notConfigured') : this.authState.user ? `${this.i18n.t('auth.signedInAs')} ${this.authState.user.email ?? this.authState.user.id}${confirmed ? '' : ` — ${this.i18n.t('auth.confirmationPending')}`}` : this.i18n.t('auth.signedOut')
+    fields.hidden = Boolean(this.authState.user) || !this.authState.configured
+    signupFields.hidden = this.authMode !== 'signup' || Boolean(this.authState.user) || !this.authState.configured
+    signIn.hidden = this.authMode !== 'login' || Boolean(this.authState.user) || !this.authState.configured
+    signUp.hidden = this.authMode !== 'signup' || Boolean(this.authState.user) || !this.authState.configured
+    signOut.hidden = !this.authState.user
+    resend.hidden = this.authMode !== 'login' || Boolean(this.authState.user) || !this.authState.configured
+    recover.hidden = this.authMode !== 'login' || Boolean(this.authState.user) || !this.authState.configured
+    toggle.hidden = Boolean(this.authState.user) || !this.authState.configured
+    toggle.textContent = this.i18n.t(this.authMode === 'signup' ? 'auth.switchToLogin' : 'auth.switchToSignUp')
+    newPassword.hidden = !this.authState.recovery
+    newPasswordInput.hidden = !this.authState.recovery
+    updatePassword.hidden = !this.authState.recovery
   }
 
   private selectTier(tier: AgeTier): void {
@@ -424,10 +556,17 @@ export class Ui {
   }
 
   private onNet(event: NetEvent): void {
-    if (event.type === 'error') {
-      const key = `lobby.error.${event.code}`
-      const text = this.i18n.t(key)
-      this.lobbyMessage = text === key ? this.i18n.t('lobby.error.generic') : text
+    if (event.type === 'status') {
+      if (event.status === 'connected' || event.status === 'in-room') this.lobbyMessage = this.i18n.t('lobby.connected')
+      else if (event.status === 'reconnecting') this.lobbyMessage = this.i18n.t('lobby.reconnecting')
+      else if (event.status === 'closed') this.lobbyMessage = this.i18n.t('lobby.notConnected')
+    } else if (event.type === 'error') {
+      if (event.code === 'AUTH_REQUIRED' || event.code === 'CONNECT_FAILED' || event.code === 'CONNECTION_LOST') this.lobbyMessage = this.i18n.t('lobby.notConnected')
+      else {
+        const key = `lobby.error.${event.code}`
+        const text = this.i18n.t(key)
+        this.lobbyMessage = text === key ? this.i18n.t('lobby.error.generic') : text
+      }
     } else if (event.type === 'room') {
       this.lobbyMessage = event.players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')
       this.root.querySelector<HTMLElement>('[data-role="lobby-feed"]')?.replaceChildren()
@@ -458,14 +597,15 @@ export class Ui {
     if (!panel) return
     const status = this.net.status
     const inRoom = status === 'in-room'
-    const busy = status === 'connecting' || status === 'connected'
+    const busy = status === 'connecting' || status === 'connected' || status === 'reconnecting'
     const junior = !serverTier(this.profiles.active?.tier)
     panel.querySelector<HTMLElement>('[data-role="lobby-join"]')!.hidden = inRoom
     panel.querySelector<HTMLElement>('[data-role="lobby-room"]')!.hidden = !inRoom
     panel.querySelector<HTMLButtonElement>('[data-action="matchmaking-play"]')!.disabled = busy || junior
     const players = [...this.net.players.values()]
     const message = this.lobbyMessage || (junior ? this.i18n.t(this.profiles.active ? 'lobby.juniorOffline' : 'lobby.needProfile')
-      : busy ? this.i18n.t('lobby.connecting') : inRoom ? (players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')) : this.i18n.t('lobby.intro'))
+      : status === 'reconnecting' ? this.i18n.t('lobby.reconnecting') : status === 'closed' ? this.i18n.t('lobby.notConnected')
+        : busy ? this.i18n.t('lobby.connecting') : inRoom ? (players.length < 2 ? this.i18n.t('lobby.waiting') : this.i18n.t('lobby.playersHere')) : this.i18n.t('lobby.intro'))
     panel.querySelector<HTMLElement>('[data-role="lobby-status"]')!.textContent = message
     if (!inRoom) return
     panel.querySelector<HTMLElement>('[data-role="player-count"]')!.textContent = this.i18n.t('lobby.players', { count: players.length, max: 16 })
@@ -560,6 +700,7 @@ export class Ui {
     this.refreshProfile()
     this.updateMuteButton()
     this.renderLobby()
+    this.renderAuth()
     this.renderDoorDetails()
   }
 
@@ -589,6 +730,7 @@ export class Ui {
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
       <button class="secondary-button" data-action="hub-online" type="button" data-i18n="watch.online"></button>
       <button class="secondary-button" data-action="switch" type="button" data-i18n="menu.switch"></button>
+      <button class="text-button" data-action="auth-open" type="button" data-i18n="auth.open"></button>
       <button class="text-button" data-action="create-first" type="button" data-i18n="profile.add"></button>
       <small class="copyright" data-i18n="startup.copyright"></small>
     </article>
@@ -604,6 +746,22 @@ export class Ui {
       <label class="pin-field" hidden for="new-pin"><span data-i18n="profile.pinLabel"></span><input id="new-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}"></label>
       <fieldset class="tier-field"><legend data-i18n="profile.tierTitle"></legend><button class="tier-choice" data-action="tier" data-tier="under-9" type="button" aria-pressed="true"><strong data-i18n="tier.under-9"></strong><span data-i18n="tier.desc.under-9"></span></button><button class="tier-choice" data-action="tier" data-tier="9-12" type="button" aria-pressed="false"><strong data-i18n="tier.9-12"></strong><span data-i18n="tier.desc.9-12"></span></button><button class="tier-choice" data-action="tier" data-tier="13+" type="button" aria-pressed="false"><strong data-i18n="tier.13+"></strong><span data-i18n="tier.desc.13+"></span></button></fieldset>
       <p class="form-error" data-role="form-error" role="status"></p><button class="primary-button save-button" data-action="save-profile" type="button" data-i18n="profile.savePlay"></button><p class="offline-note" data-i18n="profile.localDisclaimer"></p>
+    </article>
+    <article class="menu-card panel small-panel" data-panel="auth" aria-hidden="true">
+      <header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="auth.title"></h2><span></span></header>
+      <p class="offline-note" data-role="auth-status" role="status"></p>
+      <div data-role="auth-signup-fields"><label class="field-label" for="auth-username" data-i18n="auth.username"></label><div class="username-row"><input id="auth-username" type="text" autocomplete="nickname" maxlength="17" autocapitalize="none" spellcheck="false" placeholder="@SizzlingMouse"><button class="icon-button random-button" data-action="random-auth-username" type="button" aria-label="Generate random username">↻</button></div><label class="field-label" for="auth-confirm-password" data-i18n="auth.confirmPassword"></label><input id="auth-confirm-password" type="password" autocomplete="new-password"></div>
+      <div data-role="auth-fields"><label class="field-label" for="auth-email" data-i18n="auth.email"></label><input id="auth-email" type="email" autocomplete="email"><label class="field-label" for="auth-password" data-i18n="auth.password"></label><input id="auth-password" type="password" autocomplete="current-password"></div>
+      <label class="field-label" data-role="auth-new-password" hidden for="auth-new-password" data-i18n="auth.newPassword"></label><input id="auth-new-password" type="password" autocomplete="new-password" hidden>
+      <p class="form-error" data-role="auth-message" role="status" aria-live="polite"></p>
+      <button class="primary-button" data-action="auth-sign-in" type="button" data-i18n="auth.signIn"></button>
+      <button class="secondary-button" data-action="auth-sign-up" type="button" data-i18n="auth.signUp"></button>
+      <button class="text-button" data-action="auth-resend" type="button" data-i18n="auth.resendConfirmation"></button>
+      <button class="text-button" data-action="auth-recover" type="button" data-i18n="auth.forgotPassword"></button>
+      <button class="primary-button" data-action="auth-update-password" type="button" data-i18n="auth.updatePassword" hidden></button>
+      <button class="text-button" data-action="auth-toggle" type="button"></button>
+      <button class="text-button" data-action="auth-sign-out" type="button" data-i18n="auth.signOut"></button>
+      <p class="offline-note" data-i18n="auth.note"></p>
     </article>
     <article class="menu-card panel small-panel" data-panel="pin" aria-hidden="true"><header class="panel-header"><button class="icon-button" data-action="back" type="button" aria-label="Back">‹</button><h2 data-i18n="profile.pinTitle"></h2><span></span></header><p class="active-name" data-role="pin-name"></p><label class="field-label" for="unlock-pin" data-i18n="profile.pinLabel"></label><input id="unlock-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"><p class="form-error" data-role="pin-error" role="status"></p><button class="primary-button" data-action="pin-continue" type="button" data-i18n="profile.continue"></button></article>
     <article class="menu-card panel lobby-panel" data-panel="lobby" aria-hidden="true">

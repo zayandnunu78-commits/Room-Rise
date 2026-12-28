@@ -1,5 +1,6 @@
 import './styles/main.css'
 import { Audio } from './engine/audio'
+import { AuthService } from './engine/auth'
 import { BootLoader } from './engine/boot-loader'
 import { I18n, resolveLocale } from './engine/i18n'
 import { Input } from './engine/input'
@@ -10,6 +11,7 @@ import { Ui } from './ui/ui'
 async function boot(): Promise<void> {
   const save = new SaveStore()
   const profiles = new ProfileStore()
+  const auth = new AuthService()
   const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
   const input = new Input()
   let ui: Ui
@@ -36,8 +38,9 @@ async function boot(): Promise<void> {
     }
   }
 
-  ui = new Ui(i18n, profiles, () => { void run() })
+  ui = new Ui(i18n, profiles, auth, () => { void run() })
   loader = new BootLoader(ui, audioFactory)
+  void auth.initialize()
   void run()
 
   const frame = () => {
@@ -51,7 +54,7 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles }
+  ;(window as unknown as { __roomRiseApp: unknown }).__roomRiseApp = { ui, input, save, profiles, auth }
 }
 
 boot().catch(error => {
