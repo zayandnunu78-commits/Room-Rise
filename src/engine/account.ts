@@ -74,9 +74,10 @@ export class AccountClient {
     const email = parentEmail.trim().toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid parent or guardian email address.')
     if (password.length < 10) throw new Error('Use a password with at least 10 characters.')
-    const result = await this.request<{ user?: SupabaseUser; session?: Session }>('/auth/v1/signup', {
+    const redirect = globalThis.location?.origin ? `?redirect_to=${encodeURIComponent(globalThis.location.origin)}` : ''
+    const result = await this.request<{ user?: SupabaseUser; session?: Session }>(`/auth/v1/signup${redirect}`, {
       method: 'POST',
-      body: JSON.stringify({ email, password, data: { account_role: 'parent_or_guardian' }, options: { emailRedirectTo: globalThis.location?.origin } }),
+      body: JSON.stringify({ email, password, data: { account_role: 'parent_or_guardian' } }),
     })
     if (result.session && validSession(result.session)) this.setSession(result.session)
     return { confirmationRequired: !result.session }
