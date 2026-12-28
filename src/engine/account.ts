@@ -32,12 +32,14 @@ function validSession(value: unknown): value is Session {
 export class AccountClient {
   private session: Session | null = null
   private refreshPromise: Promise<Session | null> | null = null
+  private readonly storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
   constructor(
     private readonly url = SUPABASE_URL,
     private readonly publishableKey = SUPABASE_KEY,
-    private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined = globalThis.sessionStorage,
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
   ) {
+    try { this.storage = storage ?? globalThis.sessionStorage } catch { this.storage = storage }
     try {
       const raw = this.storage?.getItem(SESSION_KEY)
       if (raw) {
@@ -196,6 +198,6 @@ export class AccountClient {
         : `Account request failed (${response.status}).`
       throw new Error(message.slice(0, 220))
     }
-    return body as T
+    return body as unknown as T
   }
 }
