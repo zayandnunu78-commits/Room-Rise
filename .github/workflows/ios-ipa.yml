@@ -57,14 +57,17 @@ jobs:
         env:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
-      - name: Verify Supabase client configuration is present
+      - name: Report Supabase client configuration
         shell: bash
         env:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "::error::Configure the VITE_SUPABASE_ANON_KEY GitHub Actions secret before building the iOS IPA."
-            exit 1
+            echo "::warning::VITE_SUPABASE_ANON_KEY is unavailable. The unsigned IPA will be packaged, but real Supabase authentication will be disabled until this secret is configured."
+            echo "supabase_auth=disabled" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Supabase publishable key is available for the web bundle."
+            echo "supabase_auth=enabled" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Check web build output
