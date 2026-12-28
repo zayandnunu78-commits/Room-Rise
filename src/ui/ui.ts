@@ -57,6 +57,16 @@ export class Ui {
     const logo = this.root.querySelector<HTMLImageElement>('.boot-logo')!
     logo.addEventListener('error', () => { if (!logo.dataset.fallbackApplied) { logo.dataset.fallbackApplied = 'true'; logo.src = '/images/room-rise-logo-fallback.svg' } })
     this.translate()
+    if (this.account.signedIn) {
+      void this.syncAccountData().then(() => {
+        this.accountMessage = 'Parent account restored. Cloud profiles are ready.'
+        this.refreshProfile()
+        this.renderAccount()
+      }).catch(() => {
+        this.accountMessage = 'Parent account restored, but cloud sync needs attention.'
+        this.renderAccount()
+      })
+    }
   }
 
   setProgress(percent: number, statusKey: BootStatusKey): void {
