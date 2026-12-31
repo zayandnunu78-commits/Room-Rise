@@ -1,3 +1,5 @@
+import { PRIVACY_DEFAULTS, isPrivacySettings, updatePrivacy, type PrivacyKey, type PrivacySettings, type PrivacyUpdate } from './social'
+
 export type AgeTier = 'under-9' | '9-12' | '13+'
 
 export type LocalProfile = {
@@ -5,6 +7,10 @@ export type LocalProfile = {
   username: string
   tier: AgeTier
   pin?: { salt: string; hash: string }
+  /** The player's own privacy choices (device-local). Defaults come from the age tier. */
+  privacy?: PrivacySettings
+  /** Settings a parent locked while signed in to the parent account. */
+  parentLocks?: PrivacyKey[]
 }
 
 type ProfileRecord = { version: 1; activeId: string | null; profiles: LocalProfile[] }
@@ -78,7 +84,9 @@ function parseRecord(raw: string | null): ProfileRecord {
           pin = { salt: stored.salt, hash: stored.hash }
         }
       }
-      return [{ id: item.id, username, tier: item.tier as AgeTier, ...(pin ? { pin } : {}) }]
+      const privacy = isPrivacySettings(item.privacy) ? { ...item.privacy } : undefined
+      const parentLocks = Array.isArray(item.parentLocks) ? item.parentLocks.filter((key): key is PrivacyKey => key === 'presence' || key === 'requests' || key === 'invites') : []
+      return [{ id: item.id, username, tier: item.tier as AgeTier, ...(pin ? { pin } : {}), ...(privacy ? { privacy } : {}), ...(parentLocks.length ? { parentLocks } : {}) }]
     })
     const requestedActive = typeof value.activeId === 'string' ? value.activeId : null
     return { version: 1, profiles, activeId: profiles.some(profile => profile.id === requestedActive) ? requestedActive : null }
@@ -97,7 +105,7 @@ export class ProfileStore {
     this.record = parseRecord(raw)
   }
 
-  get profiles(): LocalProfile[] { return this.record.profiles.map(profile => ({ ...profile, pin: profile.pin ? { ...profile.pin } : undefined })) }
+  get profiles(): LocalProfile[] { return this.record.profiles.map(profile => ({ ...profile, pin: profile.pin ? { ...profile.pin } : undefined, privacy: profile.privacy ? { ...profile.privacy } : undefined, parentLocks: profile.parentLocks ? [...profile.parentLocks] : undefined })) }
   get active(): LocalProfile | undefined { return this.record.profiles.find(profile => profile.id === this.record.activeId) }
   get activeId(): string | null { return this.record.activeId }
   get persistenceUnavailable(): boolean { return this.persistenceFailed }
@@ -113,6 +121,56 @@ export class ProfileStore {
     this.record.profiles.push(profile)
     this.record.activeId = profile.id
     return { profile: { ...profile }, persisted: this.persist() }
+  }
+
+  /** Merge a profile restored from the signed-in parent account without syncing local PIN verifiers. */
+  importCloud(profile: { id: string; username: string; tier: AgeTier }): boolean {
+    if (typeof profile.id !== 'string' || !profile.id || !TIERS.has(profile.tier)) return false
+    const username = normalizeUsername(profile.username)
+    if (usernameError(username)) return false
+    const byId = this.record.profiles.find(item => item.id === profile.id)
+    if (byId) return false
+    const duplicate = this.record.profiles.find(item => item.username.toLowerCase() === username.toLowerCase())
+    if (duplicate) return false
+    this.record.profiles.push({ id: profile.id, username, tier: profile.tier })
+    if (!this.record.activeId) this.record.activeId = profile.id
+    this.persist()
+    return true
+  }
+
+  /** The player's privacy settings, falling back to the safe default for their age tier. */
+  privacyFor(id: string): PrivacySettings {
+    const profile = this.record.profiles.find(item => item.id === id)
+    return profile ? { ...(profile.privacy ?? PRIVACY_DEFAULTS[profile.tier]) } : { ...PRIVACY_DEFAULTS['under-9'] }
+  }
+
+  locksFor(id: string): PrivacyKey[] { return [...(this.record.profiles.find(item => item.id === id)?.parentLocks ?? [])] }
+
+  /** Apply the player's privacy choices. Rules (tier ranges, parent locks, under-9 tightening only) live in social.ts. */
+  updatePrivacy(id: string, patch: Partial<PrivacySettings>, options: { parentPresent: boolean; lock?: PrivacyKey[]; unlock?: PrivacyKey[] }): PrivacyUpdate & { persisted: boolean } {
+    const profile = this.record.profiles.find(item => item.id === id)
+    if (!profile) return { applied: { ...PRIVACY_DEFAULTS['under-9'] }, refused: [], persisted: false }
+    const result = updatePrivacy({ tier: profile.tier, current: this.privacyFor(id), patch, parentPresent: options.parentPresent, locks: profile.parentLocks })
+    profile.privacy = result.applied
+    if (options.parentPresent) {
+      const locks = new Set(profile.parentLocks ?? [])
+      for (const key of options.lock ?? []) locks.add(key)
+      for (const key of options.unlock ?? []) locks.delete(key)
+      profile.parentLocks = locks.size ? [...locks] : undefined
+    }
+    return { ...result, persisted: this.persist() }
+  }
+
+  /** Players choose and change their own handle. Same rules as creation. */
+  rename(id: string, usernameInput: string): { ok: true; username: string; persisted: boolean } | { ok: false; reason: 'required' | 'length' | 'profanity' | 'duplicate' | 'missing' } {
+    const profile = this.record.profiles.find(item => item.id === id)
+    if (!profile) return { ok: false, reason: 'missing' }
+    const error = usernameError(usernameInput)
+    if (error) return { ok: false, reason: error }
+    const username = normalizeUsername(usernameInput)
+    if (this.record.profiles.some(item => item.id !== id && item.username.toLowerCase() === username.toLowerCase())) return { ok: false, reason: 'duplicate' }
+    profile.username = username
+    return { ok: true, username, persisted: this.persist() }
   }
 
   async activate(id: string, pin?: string): Promise<boolean> {

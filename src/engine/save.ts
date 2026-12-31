@@ -86,6 +86,7 @@ export function insertScore(board: ScoreEntry[], entry: ScoreEntry): { board: Sc
 
 export class SaveStore {
   data: SaveData
+  private listeners = new Set<(data: SaveData) => void>()
 
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = globalThis.localStorage) {
     let raw: string | null = null
@@ -97,6 +98,11 @@ export class SaveStore {
     this.data = parseSave(raw)
   }
 
+  onChange(listener: (data: SaveData) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
   update(patch: Partial<SaveData>): void {
     this.data = { ...this.data, ...patch }
     try {
@@ -104,5 +110,6 @@ export class SaveStore {
     } catch {
       // Private browsing or quota: the game keeps working with in-memory settings.
     }
+    for (const listener of this.listeners) listener(this.data)
   }
 }

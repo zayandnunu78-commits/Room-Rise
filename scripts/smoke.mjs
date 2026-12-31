@@ -39,7 +39,7 @@ async function createPage(context, errors) {
   return page
 }
 async function finishBoot(page) {
-  await page.waitForSelector('[data-screen="boot"].is-active', { timeout: 10_000 })
+  await page.waitForFunction(() => Boolean(document.querySelector('[data-screen="boot"].is-active, [data-screen="menu"].is-active')), { timeout: 10_000 })
   await page.waitForSelector('[data-screen="menu"].is-active', { timeout: 20_000 })
   const result = await page.evaluate(() => ({
     value: document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
