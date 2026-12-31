@@ -1,59 +1,25 @@
-# Room Rise
+# Room Rise multiplayer Worker
 
-Room Rise is an original, landscape-first social-play project. Its visual direction and activity layout are original; it is not a Rec Room modification.
+This Cloudflare Worker provides room creation, WebSocket transport, and authoritative room-tier isolation. It does not issue accounts or verify a person's age. A trusted account/age-verification service must issue the signed HS256 token described below; an age tier supplied by the game client is never trusted.
 
-## Current experience
+## Deploy
 
-After the device-progress boot sequence, players can use local profiles and enter **The Commons**, Room Rise's 3D social-hub prototype.
+Install dependencies with `pnpm install`, then set the deployment secrets and variables in the Cloudflare dashboard or with Wrangler. Set `AUTH_TOKEN_SECRET` as a Worker secret using `pnpm exec wrangler secret put AUTH_TOKEN_SECRET`. Configure `AUTH_ISSUER`, `AUTH_AUDIENCE`, and `ALLOWED_ORIGINS` as Worker variables. `ALLOWED_ORIGINS` is a comma-separated list of exact browser origins, for example `https://play.example.com,capacitor://localhost`. Configure Cloudflare Workers AI for the account and deploy with `pnpm exec wrangler deploy`.
 
-The Commons currently includes:
-- A central fountain and open atrium as the main meeting landmark.
-- A café and lounge seating for a relaxed hangout area.
-- Four activity gates: Court, Creative Lab, Puzzle Garden, and Open Mic.
-- A basketball practice corner with a ball that can be picked up and tossed.
-- An upper overlook, welcome board, and avatar mirror station.
-- A watch menu for the locker, activity doors, settings, and returning to the main menu.
+The token issuer and Worker must share a high-entropy secret of their own. Never ship that secret in the client. For this Supabase project, set `AUTH_ISSUER` to `https://ctptaluforcucpqlvfdo.supabase.co/auth/v1` and `AUTH_AUDIENCE` to `authenticated` unless the project settings specify otherwise. Tokens must be JWT HS256 and include `sub` (stable Supabase account ID), `iss`, `aud`, and `exp` (Unix seconds); `iat` is optional. The modular verifier rejects bad signatures, future `iat` values, wrong issuer/audience, and missing or expired subjects. Client profile labels and arbitrary `age_tier` claims are ignored. Until a separate trusted age-verification service exists, authenticated accounts use the safest `youth` tier, with quick-chat/emote-only communication and no free-text chat.
 
-## Account Authentication v1
+## HTTP routes
 
-The Capacitor/web client now uses Supabase Auth for email/password sign-in, sign-up, sign-out, persistent sessions, and automatic token refresh. Authentication is isolated from the existing device-local profiles and avatar storage. Set `VITE_SUPABASE_ANON_KEY` from the Supabase project settings before building; the project URL defaults to `https://ctptaluforcucpqlvfdo.supabase.co` and can be overridden with `VITE_SUPABASE_URL`. See `.env.example` for the non-secret client and Worker settings.
+`GET /health` returns a no-store JSON health response. `POST /rooms` requires `Authorization: Bearer <JWT>` and creates a safest-tier room. Successful requests return a six-character room code and `youth` tier. `GET /ws?roomCode=<code>` requires a WebSocket upgrade and an exact allowed `Origin`. A non-upgrade request receives `426 WEBSOCKET_UPGRADE_REQUIRED`.
 
-The Cloudflare Worker verifies the Supabase JWT signature, issuer, audience, expiration, issued-at time, and stable account subject. It never trusts local profile age labels or client-submitted age tiers. Until a separate trusted age-verification service exists, authenticated Worker rooms remain in the safest unverified mode with quick-chat and emotes only; free-text chat stays disabled. The existing Fly.io multiplayer endpoint and configuration remain unchanged and are not switched by this change.
+## WebSocket protocol
 
-The hub remains a local 3D walkthrough prototype and does not show networked players inside the plaza. **Play Online** connects to the Fly.io WebSocket service and automatically places each eligible player into an age-tier-matched public lobby (up to 16); quick chat and emotes are allowlisted, and free-text chat is not supported. Under-9 profiles remain offline. The service uses in-memory rooms, so a process restart clears lobbies. Local age-tier labels are not verified age, and this prototype is not a production service for minors.
+On connection, the server sends a `hello` message requiring authentication. The client must send `{ "type": "auth", "token": "<JWT>" }` as its first message. The verified Supabase subject is used as the account identity; client profile labels are not used for authorization. On success the server sends `room.joined` and broadcasts `player.joined`.
 
-## Controls
+Supported post-authentication messages are `player.pose` (`position`, `rotation`, strictly increasing integer `revision`), `player.outfit` (server allowlists values), `chat.quick` (`id` from the server allowlist), and `player.emote` (`id` from the server allowlist`). Free-text chat is not accepted in the unverified-age mode.
 
-- **Keyboard:** WASD or arrow keys to move; drag the view with the mouse; E or Space to interact.
-- **Touch devices:** use the on-screen joystick to move, drag the scene to look around, and tap TAP to interact.
-- **Gamepad:** left stick to move, right stick to look, and the menu/watch controls shown in-game.
+Rooms persist their tier and creation/expiry times in Durable Object storage and expire after 24 hours. Each room is limited to 12 authenticated players, four unauthenticated sockets, 4 KiB per message, and 30 messages per second per socket. The browser origin allowlist is not authentication; signed claims are still required.
 
-## Development
+## Validation
 
-```bash
-pnpm install
-pnpm dev       # local development preview
-pnpm typecheck # TypeScript validation
-pnpm test      # unit, save compatibility, input, and localization tests
-pnpm build     # production build and size report
-pnpm smoke     # browser test after build
-pnpm start     # separate Node WebSocket service
-```
-
-## Product boundaries
-
-- Profiles and avatar choices are stored locally on the current device.
-- Age-tier choices are editable labels, not age verification or an official rating.
-- Public matchmaking is separate from the 3D Commons scene; the Commons itself remains local-only.
-- The project does not claim voice chat, free-text chat, or networked player presence in the plaza.
-- Preserve the existing `game3d.save` data format and the separate server, Cloudflare Worker, iOS, and Xbox scaffolding.
-- A web build does not by itself produce a signed iOS IPA or Xbox MSIX.
-
-## Key files
-
-- `src/engine/boot-loader.ts`: device-dependent boot progress and renderer warmup.
-- `src/engine/hub.ts`: The Commons 3D environment, movement, touch controls, and interactions.
-- `src/ui/ui.ts`: menus, local profiles, hub panels, activity doors, and online-room UI.
-- `src/engine/net.ts`: WebSocket public matchmaking client, quick chat, and emotes.
-- `src/engine/avatar.ts`: avatar preview and custom model handling.
-- `public/images/`: Room Rise icon, logo, and related artwork.
+`pnpm worker:check` runs Wrangler's deploy dry-run and checks that the configured entry point and Durable Object bindings bundle. It does not deploy the Worker, provision Workers AI, configure secrets, test a real issuer, or prove policy quality of moderation. `GET /health` is a service availability endpoint, not a readiness check for credentials or AI.
