@@ -1,0 +1,22 @@
+# Local-only two-player test Worker. Never deploy this configuration.
+name = "room-rise-server-mock"
+main = "worker/index.ts"
+compatibility_date = "2026-12-16"
+
+[vars]
+AUTH_JWKS_URL = ""
+AUTH_ISSUER = "https://ctptaluforcucpqlvfdo.supabase.co/auth/v1"
+AUTH_AUDIENCE = "authenticated"
+MOCK_AUTH_ENABLED = "true"
+MOCK_AUTH_SECRET = "room-rise-local-only-change-me"
+MOCK_AUTH_ISSUER = "http://roomrise.local/auth/v1"
+MOCK_AUTH_AUDIENCE = "authenticated"
+ALLOWED_ORIGINS = "http://localhost:4173,http://localhost:5173"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomLobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomLobby"]

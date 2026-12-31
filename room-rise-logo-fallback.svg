@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 360" role="img" aria-labelledby="title">
+  <title id="title">ROOM RISE</title>
+  <defs><linearGradient id="rainbow" x1="0" x2="1"><stop stop-color="#ff335b"/><stop offset=".18" stop-color="#ffb52e"/><stop offset=".37" stop-color="#eaff35"/><stop offset=".55" stop-color="#32e98d"/><stop offset=".72" stop-color="#36d4ff"/><stop offset=".87" stop-color="#5869ff"/><stop offset="1" stop-color="#d13cff"/></linearGradient></defs>
+  <text x="550" y="245" text-anchor="middle" font-family="system-ui,Arial,sans-serif" font-size="205" font-weight="900" letter-spacing="-9" fill="url(#rainbow)" stroke="#fff" stroke-width="9" paint-order="stroke fill">ROOM RISE</text>
+</svg>

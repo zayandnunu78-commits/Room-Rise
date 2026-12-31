@@ -9,7 +9,7 @@ importers:
   .:
     dependencies:
       '@supabase/supabase-js':
-        specifier: ^2.121.0
+        specifier: 2.121.0
         version: 2.121.0
       three:
         specifier: 0.180.0
