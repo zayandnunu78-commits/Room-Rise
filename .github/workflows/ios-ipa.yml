@@ -25,11 +25,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-unsigned-ipa:
-    name: Build Capacitor iOS IPA (unsigned)
-    runs-on: macos-latest
-    timeout-minutes: 45
-
+  build-web:
+    name: Build and test web app on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -52,26 +51,44 @@ jobs:
       - name: Run web tests
         run: pnpm test
 
-      - name: Build web app (npm run build equivalent; repo uses pnpm)
+      - name: Build web app
         run: pnpm build
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+          VITE_SUPABASE_URL: https://ctptaluforcucpqlvfdo.supabase.co
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-
-      - name: Report Supabase client configuration
-        shell: bash
-        env:
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: |
-          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "::warning::VITE_SUPABASE_ANON_KEY is unavailable. The unsigned IPA will be packaged, but real Supabase authentication will be disabled until this secret is configured."
-            echo "supabase_auth=disabled" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Supabase publishable key is available for the web bundle."
-            echo "supabase_auth=enabled" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_ROOMRISE_WS_URL: wss://room-rise-server.zayandnunu78.workers.dev/ws
+          VITE_ROOMRISE_HTTP_URL: https://room-rise-server.zayandnunu78.workers.dev
 
       - name: Check web build output
+        run: test -f dist/index.html
+
+      - name: Upload web build for iOS packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: roomrise-web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  build-unsigned-ipa:
+    name: Package Capacitor iOS IPA (unsigned)
+    needs: build-web
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download web build
+        uses: actions/download-artifact@v4
+        with:
+          name: roomrise-web-dist
+          path: dist
+
+      - name: Check downloaded web build
         run: test -f dist/index.html
 
       - name: Create temporary Capacitor iOS wrapper
@@ -182,8 +199,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 ios/verify-ipa.py RoomRise.ipa --bundle-id com.roomrise.prototype --version "$APP_VERSION" | tee verify.txt
-          # The bundled game must point at the live Fly.io realtime server.
-          SERVER_URL="wss://roomrise-server.fly.dev/ws"
+          # The bundled game must point at the production Cloudflare realtime Worker.
+          SERVER_URL="wss://room-rise-server.zayandnunu78.workers.dev/ws"
           CHECK_DIR="$RUNNER_TEMP/ipa-check"; rm -rf "$CHECK_DIR"; mkdir -p "$CHECK_DIR"
           unzip -q RoomRise.ipa 'Payload/App.app/public/*' -d "$CHECK_DIR"
           grep -rqF "$SERVER_URL" "$CHECK_DIR/Payload/App.app/public" || { echo "::error::IPA does not include the multiplayer server URL $SERVER_URL"; exit 1; }
