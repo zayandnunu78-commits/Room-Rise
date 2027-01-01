@@ -44,8 +44,10 @@ const ROOM_TTL_MS = 24 * 60 * 60 * 1000
 const QUICK_CHAT = new Set(['hello', 'good-game', 'follow-me', 'over-here', 'thanks', 'yes', 'no', 'help', 'nice-work', 'bye'])
 const EMOTES = new Set(['wave', 'happy', 'laugh', 'clap', 'dance', 'thumbs-up', 'heart'])
 
-function json(data: unknown, status = 200): Response {
-  return Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
+function json(data: unknown, status = 200, headers: HeadersInit = {}): Response {
+  const responseHeaders = new Headers(headers)
+  responseHeaders.set('cache-control', 'no-store')
+  return Response.json(data, { status, headers: responseHeaders })
 }
 
 async function verifyRequest(request: Request, env: Env): Promise<VerifiedIdentity | null> {
