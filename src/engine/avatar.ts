@@ -31,7 +31,7 @@ async function parseAvatarModel(fileName: string, buffer: ArrayBuffer): Promise<
   }
   if (extension === 'dae') {
     const collada = new ColladaLoader().parse(text(), '')
-    return { scene: collada.scene, animations: collada.animations ?? [] }
+    return { scene: collada.scene, animations: [] }
   }
   throw new Error('format')
 }
