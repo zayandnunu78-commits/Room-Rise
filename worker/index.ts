@@ -3,6 +3,7 @@ import { bearerToken, verifySupabaseAccessToken, type VerifiedIdentity } from '.
 
 type Env = {
   ROOMS: DurableObjectNamespace<RoomLobby>
+  ASSETS: { fetch(request: Request): Promise<Response> }
   AUTH_JWKS_URL: string
   AUTH_ISSUER: string
   AUTH_AUDIENCE: string
@@ -100,7 +101,8 @@ export default {
     }
 
     if (url.pathname === WS_PATH) return json({ error: 'WEBSOCKET_UPGRADE_REQUIRED' }, 426)
-    return json({ error: 'NOT_FOUND' }, 404)
+    if (url.pathname === '/rooms' || url.pathname.startsWith('/rooms/')) return json({ error: 'NOT_FOUND' }, 404)
+    return env.ASSETS.fetch(request)
   },
 } satisfies ExportedHandler<Env>
 
