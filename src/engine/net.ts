@@ -1,7 +1,7 @@
 import type { AgeTier } from './profiles'
 
-/** Keep Fly.io as the production default until the real two-session Cloudflare gate passes. */
-export const DEFAULT_WS_URL = 'wss://roomrise-server.fly.dev/ws'
+/** Production multiplayer runs on the Cloudflare Worker and its RoomLobby Durable Objects. */
+export const DEFAULT_WS_URL = 'wss://room-rise-server.zayandnunu78.workers.dev/ws'
 export const DEFAULT_HTTP_URL = 'https://room-rise-server.zayandnunu78.workers.dev'
 export const QUICK_CHAT_IDS = ['hello', 'good-game', 'follow-me', 'over-here', 'thanks', 'yes', 'no', 'help', 'nice-work', 'bye'] as const
 export const EMOTE_IDS = ['wave', 'happy', 'laugh', 'clap', 'dance', 'thumbs-up', 'heart'] as const
