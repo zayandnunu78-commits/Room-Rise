@@ -29,4 +29,4 @@ AUTH_JWKS_URL = "https://ctptaluforcucpqlvfdo.supabase.co/auth/v1/.well-known/jw
 AUTH_ISSUER = "https://ctptaluforcucpqlvfdo.supabase.co/auth/v1"
 AUTH_AUDIENCE = "authenticated"
 # The app and API share this Worker origin; Capacitor and local Vite origins are also allowed.
-ALLOWED_ORIGINS = "https://room-rise-server.zayandnunu78.workers.dev,capacitor://localhost,http://localhost:4173,http://localhost:5173"
+ALLOWED_ORIGINS = "https://room-rise-server.zayandnunu78.workers.dev,capacitor://localhost,http://localhost:3000,http://localhost:4173,http://localhost:5173"
