@@ -13,7 +13,6 @@ on:
       - "pnpm-lock.yaml"
       - "scripts/**"
       - "wrangler.toml"
-      - "wrangler.web.toml"
       - ".github/workflows/cloudflare-deploy.yml"
 
 permissions:
@@ -114,14 +113,8 @@ jobs:
           fi
           test -f dist/index.html
 
-      - name: Deploy realtime API and Durable Objects
+      - name: Deploy Room Rise app, realtime API, and Durable Objects
         run: pnpm exec wrangler deploy --config wrangler.toml
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Deploy Room Rise web app
-        run: pnpm exec wrangler deploy --config wrangler.web.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
