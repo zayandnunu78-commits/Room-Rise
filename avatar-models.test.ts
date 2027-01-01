@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AVATAR_MODEL_LIMIT, validateGlbBuffer } from '../src/engine/avatar-models'
+import { AVATAR_MODEL_LIMIT, validateAvatarModelFile, validateGlbBuffer } from '../src/engine/avatar-models'
 
 function makeGlb(json: Record<string, unknown>): ArrayBuffer {
   const text = new TextEncoder().encode(JSON.stringify(json))
@@ -43,4 +43,20 @@ describe('local custom avatar model validation', () => {
       meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
     }))).toBe('complexity')
   })
+  it('accepts supported single-file 3D formats', () => {
+    const model = (value: string) => new TextEncoder().encode(value).buffer as ArrayBuffer
+    for (const extension of ['obj', 'fbx', 'stl', 'ply', 'dae']) {
+      expect(validateAvatarModelFile(`avatar.${extension}`, model('valid model payload'))).toBeNull()
+    }
+    expect(validateAvatarModelFile('avatar.gltf', model(JSON.stringify({ asset: { version: '2.0' }, buffers: [], images: [] })))).toBeNull()
+  })
+
+  it('rejects unsupported formats and external glTF resources', () => {
+    const model = (value: string) => new TextEncoder().encode(value).buffer as ArrayBuffer
+    expect(validateAvatarModelFile('avatar.blend', model('not supported'))).toBe('format')
+    expect(validateAvatarModelFile('avatar.gltf', model(JSON.stringify({
+      asset: { version: '2.0' }, buffers: [{ uri: 'https://example.invalid/model.bin' }],
+    })))).toBe('external')
+  })
+
 })
