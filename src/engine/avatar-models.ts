@@ -14,10 +14,26 @@ type GlbJson = {
 }
 
 export type AvatarModelError = 'format' | 'size' | 'invalid' | 'external' | 'complexity'
+const SUPPORTED_AVATAR_EXTENSIONS = new Set(['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', 'dae'])
 
-export function validateGlbBuffer(name: string, buffer: ArrayBuffer): AvatarModelError | null {
-  if (!name.toLowerCase().endsWith('.glb')) return 'format'
+export function validateAvatarModelFile(name: string, buffer: ArrayBuffer): AvatarModelError | null {
+  const extension = name.toLowerCase().split('.').pop() ?? ''
+  if (!SUPPORTED_AVATAR_EXTENSIONS.has(extension)) return 'format'
   if (buffer.byteLength > AVATAR_MODEL_LIMIT) return 'size'
+  if (buffer.byteLength < 8) return 'invalid'
+  if (extension === 'gltf') {
+    try {
+      const gltf = JSON.parse(new TextDecoder().decode(buffer)) as GlbJson
+      if (gltf.asset?.version !== '2.0') return 'invalid'
+      const resources = [...(gltf.buffers ?? []), ...(gltf.images ?? [])]
+      return resources.some(resource => typeof resource.uri === 'string' && !resource.uri.startsWith('data:')) ? 'external' : null
+    } catch { return 'invalid' }
+  }
+  if (extension === 'dae') {
+    const xml = new TextDecoder().decode(buffer)
+    if (/<init_from>(?!\s*data:)[\s\S]*?<\/init_from>/i.test(xml)) return 'external'
+  }
+  if (extension !== 'glb') return null
   if (buffer.byteLength < 20) return 'invalid'
 
   const view = new DataView(buffer)
@@ -49,16 +65,19 @@ export function validateGlbBuffer(name: string, buffer: ArrayBuffer): AvatarMode
   return null
 }
 
+export const validateGlbBuffer = (name: string, buffer: ArrayBuffer): AvatarModelError | null =>
+  name.toLowerCase().endsWith('.glb') ? validateAvatarModelFile(name, buffer) : 'format'
+
 export class AvatarModelStore {
   private dbPromise?: Promise<IDBDatabase>
 
   async save(profileId: string, name: string, buffer: ArrayBuffer): Promise<void> {
-    const error = validateGlbBuffer(name, buffer)
+    const error = validateAvatarModelFile(name, buffer)
     if (error) throw new Error(error)
     const db = await this.open()
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite')
-      tx.objectStore(STORE_NAME).put(buffer, profileId)
+      tx.objectStore(STORE_NAME).put({ buffer, name }, profileId)
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error ?? new Error('Avatar model could not be saved.'))
       tx.onabort = () => reject(tx.error ?? new Error('Avatar model save was cancelled.'))
@@ -69,8 +88,20 @@ export class AvatarModelStore {
     const db = await this.open()
     return new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(profileId)
-      request.onsuccess = () => resolve(request.result as ArrayBuffer | undefined)
+      request.onsuccess = () => { const value = request.result as ArrayBuffer | { buffer: ArrayBuffer } | undefined; resolve(value instanceof ArrayBuffer ? value : value?.buffer) }
       request.onerror = () => reject(request.error ?? new Error('Avatar model could not be loaded.'))
+    })
+  }
+
+  async getFileName(profileId: string): Promise<string> {
+    const db = await this.open()
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(profileId)
+      request.onsuccess = () => {
+        const value = request.result as { name?: string } | undefined
+        resolve(value?.name ?? 'avatar.glb')
+      }
+      request.onerror = () => reject(request.error ?? new Error('Avatar model filename could not be loaded.'))
     })
   }
 
