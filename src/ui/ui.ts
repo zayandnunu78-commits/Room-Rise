@@ -328,7 +328,7 @@ export class Ui {
     try {
       const data = await this.avatarModels.get(profileId)
       if (this.profiles.activeId !== profileId) return
-      if (data) await this.avatar.setCustomModel(data)
+      if (data) await this.avatar.setCustomModel(data, await this.avatarModels.getFileName(profileId))
     } catch {
       if (this.profiles.activeId === profileId && status) status.textContent = this.i18n.t('avatar.error.load')
     }
@@ -1055,7 +1055,7 @@ export class Ui {
       <p class="local-label" data-i18n="profile.local"></p>
       <h1 class="active-name" data-role="active-name"></h1><span class="tier-pill" data-role="active-tier"></span>
       <p class="offline-note" data-role="offline-note"></p>
-      <input id="avatar-model" type="file" accept=".glb,model/gltf-binary" hidden>
+      <input id="avatar-model" type="file" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.dae,model/gltf-binary,model/gltf+json,model/obj,model/stl,application/octet-stream" hidden>
       <button class="primary-button" data-action="play" type="button" data-i18n="menu.play"></button>
       <button class="secondary-button" data-action="hub-online" type="button" data-i18n="watch.online"></button>
       <button class="secondary-button" data-action="account-open" type="button">Parent / Guardian Account</button>
