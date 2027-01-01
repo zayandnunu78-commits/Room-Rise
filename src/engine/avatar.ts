@@ -1,6 +1,68 @@
 import * as THREE from 'three'
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
-import { validateGlbBuffer } from './avatar-models'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
+import { STLLoader } from 'three/addons/loaders/STLLoader.js'
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js'
+import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js'
+import { validateAvatarModelFile } from './avatar-models'
+
+type ParsedAvatar = { scene: THREE.Object3D; animations: THREE.AnimationClip[] }
+
+async function parseAvatarModel(fileName: string, buffer: ArrayBuffer): Promise<ParsedAvatar> {
+  const extension = fileName.toLowerCase().split('.').pop()
+  const text = () => new TextDecoder().decode(buffer)
+  if (extension === 'glb' || extension === 'gltf') {
+    const loader = new GLTFLoader()
+    const gltf = await new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>((resolve, reject) =>
+      loader.parse(extension === 'gltf' ? text() : buffer, '', resolve, reject))
+    return { scene: gltf.scene, animations: gltf.animations }
+  }
+  if (extension === 'obj') return { scene: new OBJLoader().parse(text()), animations: [] }
+  if (extension === 'fbx') {
+    const model = new FBXLoader().parse(buffer, '')
+    return { scene: model, animations: model.animations ?? [] }
+  }
+  if (extension === 'stl' || extension === 'ply') {
+    const geometry = extension === 'stl' ? new STLLoader().parse(buffer) : new PLYLoader().parse(buffer)
+    if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xb8c0cc, roughness: 0.82 }))
+    return { scene: mesh, animations: [] }
+  }
+  if (extension === 'dae') {
+    const collada = new ColladaLoader().parse(text(), '')
+    return { scene: collada.scene, animations: collada.animations ?? [] }
+  }
+  throw new Error('format')
+}
+
+function applyNamedAvatarMaterials(root: THREE.Object3D): void {
+  const rainbowCanvas = document.createElement('canvas')
+  rainbowCanvas.width = 8
+  rainbowCanvas.height = 256
+  const context = rainbowCanvas.getContext('2d')
+  if (!context) return
+  const gradient = context.createLinearGradient(0, 0, 0, 256)
+  ;['#ff0000', '#ff8c00', '#ffff00', '#00b050', '#087bff', '#7138c8'].forEach((color, index) =>
+    gradient.addColorStop(index / 5, color))
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 8, 256)
+  const rainbow = new THREE.CanvasTexture(rainbowCanvas)
+  rainbow.colorSpace = THREE.SRGBColorSpace
+  rainbow.flipY = false
+  const materials: Record<string, THREE.Material> = {
+    torso: new THREE.MeshStandardMaterial({ map: rainbow, color: 0xffffff, roughness: 0.78 }),
+    head: new THREE.MeshStandardMaterial({ color: 0xd98260, roughness: 0.78 }),
+    hand_l: new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: 0.82 }),
+    hand_r: new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: 0.82 }),
+  }
+  root.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return
+    const key = object.name.trim().toLowerCase()
+    const material = materials[key]
+    if (material) object.material = material
+  })
+}
 
 export class Avatar {
   private readonly renderer: THREE.WebGLRenderer
@@ -60,21 +122,19 @@ export class Avatar {
   }
 
   async setCustomModel(buffer: ArrayBuffer, fileName = 'avatar.glb'): Promise<void> {
-    const validationError = validateGlbBuffer(fileName, buffer)
+    const validationError = validateAvatarModelFile(fileName, buffer)
     if (validationError) throw new Error(validationError)
-    const loader = new GLTFLoader()
-    const gltf = await new Promise<GLTF>((resolve, reject) => loader.parse(buffer, '', resolve, reject))
+    const parsed = await parseAvatarModel(fileName, buffer)
     let meshCount = 0
     let vertexCount = 0
     const textures = new Set<THREE.Texture>()
     let oversizedTexture = false
-    gltf.scene.traverse(object => {
+    parsed.scene.traverse(object => {
       if (!(object instanceof THREE.Mesh)) return
       meshCount++
-      const position = object.geometry.getAttribute('position')
-      vertexCount += position?.count ?? 0
-      const materials = Array.isArray(object.material) ? object.material : [object.material]
-      for (const material of materials) for (const value of Object.values(material)) {
+      vertexCount += object.geometry.getAttribute('position')?.count ?? 0
+      const entries = Array.isArray(object.material) ? object.material : [object.material]
+      for (const material of entries) for (const value of Object.values(material)) {
         if (!(value instanceof THREE.Texture)) continue
         textures.add(value)
         const image = value.image as { width?: number; height?: number } | undefined
@@ -82,18 +142,19 @@ export class Avatar {
       }
     })
     if (meshCount > 80 || vertexCount > 100_000 || textures.size > 24 || oversizedTexture) {
-      this.disposeGltf(gltf)
+      this.disposeObject(parsed.scene)
       throw new Error('complexity')
     }
 
-    const bounds = new THREE.Box3().setFromObject(gltf.scene)
+    applyNamedAvatarMaterials(parsed.scene)
+    const bounds = new THREE.Box3().setFromObject(parsed.scene)
     const dimensions = bounds.getSize(new THREE.Vector3())
     if (![dimensions.x, dimensions.y, dimensions.z].every(Number.isFinite) || dimensions.y < 0.001) {
-      this.disposeGltf(gltf)
+      this.disposeObject(parsed.scene)
       throw new Error('invalid')
     }
     const wrapper = new THREE.Group()
-    wrapper.add(gltf.scene)
+    wrapper.add(parsed.scene)
     const scale = Math.min(2.45 / dimensions.y, dimensions.x > 0.001 ? 1.9 / dimensions.x : Infinity, dimensions.z > 0.001 ? 1.35 / dimensions.z : Infinity)
     wrapper.scale.setScalar(scale)
     wrapper.updateMatrixWorld(true)
@@ -106,9 +167,9 @@ export class Avatar {
     this.customBaseY = wrapper.position.y
     this.root.add(wrapper)
     this.character.visible = false
-    if (gltf.animations.length) {
-      this.customMixer = new THREE.AnimationMixer(gltf.scene)
-      this.customMixer.clipAction(gltf.animations[0]).play()
+    if (parsed.animations.length) {
+      this.customMixer = new THREE.AnimationMixer(parsed.scene)
+      this.customMixer.clipAction(parsed.animations[0]).play()
     }
   }
 
@@ -132,11 +193,11 @@ export class Avatar {
     this.character.visible = true
   }
 
-  private disposeGltf(gltf: GLTF): void {
+  private disposeObject(root: THREE.Object3D): void {
     const geometries = new Set<THREE.BufferGeometry>()
     const materials = new Set<THREE.Material>()
     const textures = new Set<THREE.Texture>()
-    gltf.scene.traverse(object => {
+    root.traverse(object => {
       if (object instanceof THREE.Mesh) {
         geometries.add(object.geometry)
         const entries = Array.isArray(object.material) ? object.material : [object.material]
