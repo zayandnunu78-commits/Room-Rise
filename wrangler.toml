@@ -17,10 +17,16 @@ new_sqlite_classes = ["RoomLobby"]
 [ai]
 binding = "AI"
 
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[vars]
 # Supabase publishes the active ES256 verification key through this public JWKS URL.
 # These settings are not credentials; never put a Supabase JWT secret in this file.
 AUTH_JWKS_URL = "https://ctptaluforcucpqlvfdo.supabase.co/auth/v1/.well-known/jwks.json"
 AUTH_ISSUER = "https://ctptaluforcucpqlvfdo.supabase.co/auth/v1"
 AUTH_AUDIENCE = "authenticated"
-# Exact local preview origins used by the smoke test; add the deployed app origin before production clients connect.
-ALLOWED_ORIGINS = "https://room-rise-web.zayandnunu78.workers.dev,http://localhost:4173,http://localhost:5173"
+# The app and API share this Worker origin; Capacitor and local Vite origins are also allowed.
+ALLOWED_ORIGINS = "https://room-rise-server.zayandnunu78.workers.dev,capacitor://localhost,http://localhost:4173,http://localhost:5173"
