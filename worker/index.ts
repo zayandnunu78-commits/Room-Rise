@@ -59,9 +59,20 @@ function usernameFrom(identity: VerifiedIdentity): string {
 
 function allowedOrigin(request: Request, env: Env): boolean {
   const configured = (env.ALLOWED_ORIGINS ?? '').split(',').map(v => v.trim()).filter(Boolean)
-  if (!configured.length) return false
   const origin = request.headers.get('origin')
   return Boolean(origin && configured.includes(origin))
+}
+
+function corsHeaders(request: Request, env: Env): HeadersInit {
+  const origin = request.headers.get('origin')
+  if (!origin || !allowedOrigin(request, env)) return {}
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-max-age': '86400',
+    'vary': 'Origin',
+  }
 }
 
 function roomCode(): string {
@@ -73,13 +84,18 @@ function roomCode(): string {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
+    if (request.method === 'OPTIONS') {
+      if (!allowedOrigin(request, env)) return json({ error: 'ORIGIN_NOT_ALLOWED' }, 403)
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) })
+    }
+
     if (request.method === 'GET' && url.pathname === '/health') {
       return json({ ok: true, service: 'room-rise-server', protocol: PROTOCOL })
     }
 
     if (request.method === 'POST' && url.pathname === '/rooms') {
       const identity = await verifyRequest(request, env)
-      if (!identity) return json({ error: 'AUTH_REQUIRED' }, 401)
+      if (!identity) return json({ error: 'AUTH_REQUIRED' }, 401, corsHeaders(request, env))
       const code = roomCode()
       const id = env.ROOMS.idFromName(`room:${code}`)
       const stub = env.ROOMS.get(id)
@@ -88,8 +104,8 @@ export default {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code, tier: 'youth' }),
       })
-      if (!response.ok) return json({ error: 'ROOM_CREATE_FAILED' }, 503)
-      return json({ roomCode: code, tier: 'youth', websocketPath: `${WS_PATH}?roomCode=${code}` }, 201)
+      if (!response.ok) return json({ error: 'ROOM_CREATE_FAILED' }, 503, corsHeaders(request, env))
+      return json({ roomCode: code, tier: 'youth', websocketPath: `${WS_PATH}?roomCode=${code}` }, 201, corsHeaders(request, env))
     }
 
     if (url.pathname === WS_PATH && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
